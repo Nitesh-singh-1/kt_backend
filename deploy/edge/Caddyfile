@@ -1,0 +1,86 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Edge reverse proxy for every site on this VPS.
+#
+# Deployed to /opt/ktransport-edge/Caddyfile. Caddy obtains and renews a
+# Let's Encrypt certificate per hostname over HTTP-01 automatically — there is
+# nothing to run on a cron and no registrar API token involved.
+#
+# It runs with network_mode: host (see docker-compose.edge.yml) so it can reach
+# every upstream on 127.0.0.1 no matter which Docker network that container is
+# on. Prod, UAT and aaditi-solar are three separate compose projects; no single
+# bridge network reaches all of them.
+#
+# Every upstream is bound to 127.0.0.1 — Caddy is the only public entrance.
+# See .agent/specs/decisions/domain-and-tls-topology.md
+# ─────────────────────────────────────────────────────────────────────────────
+{
+	# Let's Encrypt sends expiry/problem notices here.
+	email admin@nitsoltech.com
+}
+
+# Applied to every site below. Caddy already sets X-Forwarded-Proto/-For/-Host
+# on proxied requests, which is what the API reads via UseForwardedHeaders.
+(security_headers) {
+	header {
+		# Tell browsers to stick to HTTPS. Start conservative: no preload, and a
+		# modest max-age, so a mistake here expires in days rather than years.
+		Strict-Transport-Security "max-age=604800; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Don't advertise the proxy.
+		-Server
+	}
+}
+
+# ── Production ───────────────────────────────────────────────────────────────
+
+fleetpulse.nitsoltech.com {
+	import security_headers
+	# kt_web: nginx serving the static export. Moved off :80 so Caddy can bind it.
+	reverse_proxy 127.0.0.1:8090
+}
+
+api.fleetpulse.nitsoltech.com {
+	import security_headers
+	reverse_proxy 127.0.0.1:8080
+}
+
+# ── UAT ──────────────────────────────────────────────────────────────────────
+# Same shape as prod, deliberately: a UAT that differs structurally from prod
+# stops being a rehearsal for it.
+
+uat.fleetpulse.nitsoltech.com {
+	import security_headers
+	reverse_proxy 127.0.0.1:8082
+}
+
+uat-api.fleetpulse.nitsoltech.com {
+	import security_headers
+	reverse_proxy 127.0.0.1:8081
+}
+
+# ── TRANSITION ONLY — remove once the new bundles are live ───────────────────
+# The currently-deployed JS bundle has http://129.121.132.103:8080/api baked into it
+# (NEXT_PUBLIC_API_URL is inlined at build time). Until both web images are rebuilt
+# against the HTTPS API hosts, the old IP-based URL has to keep working exactly as it
+# does today, or prod breaks for the whole duration of the rebuild.
+#
+# So: Caddy answers for the bare IP over plain HTTP and hands it to the same kt_web,
+# and kt_api deliberately stays published on 0.0.0.0:8080 for now. Both revert in the
+# cleanup phase — see DEPLOYMENT.md "Domain + TLS cutover".
+#
+# No TLS here on purpose: a certificate cannot be issued for an IP address by Let's
+# Encrypt, and this block exists only to preserve the pre-cutover behaviour.
+http://129.121.132.103 {
+	reverse_proxy 127.0.0.1:8090
+}
+
+# ── Other products on this box ───────────────────────────────────────────────
+# aaditi-solar is live on :8083 and stays reachable there until it is given a
+# hostname. Adding one is an additive block here plus one DNS record:
+#
+# solar.nitsoltech.com {
+# 	import security_headers
+# 	reverse_proxy 127.0.0.1:8083
+# }

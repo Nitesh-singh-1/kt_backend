@@ -1,0 +1,31 @@
+# Edge stack — TLS termination and host-based routing for EVERY site on this VPS.
+#
+# Deployed to /opt/ktransport-edge/ as its own compose project, separate from
+# /opt/ktransport (prod) and /opt/ktransport-uat (UAT). It is kept separate on
+# purpose: it fronts both of those plus unrelated containers, so folding it into
+# either app stack would couple an app restart to every other site on the box.
+#
+#   cd /opt/ktransport-edge && docker compose up -d
+#   docker compose exec caddy caddy reload --config /etc/caddy/Caddyfile   # after a Caddyfile edit
+#
+# network_mode: host is what lets one proxy reach upstreams across three
+# different compose networks — see the Caddyfile header.
+
+services:
+  caddy:
+    image: caddy:${CADDY_VERSION:-2.8-alpine}
+    container_name: kt_caddy
+    # Binds :80 and :443 on the host directly. Port 80 must be free first —
+    # kt_web has to move to 127.0.0.1:8090 before this will start.
+    network_mode: host
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Certificates and ACME account keys. Losing this volume means re-issuing
+      # every certificate, which Let's Encrypt rate-limits — do not prune it.
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:

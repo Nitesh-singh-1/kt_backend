@@ -131,6 +131,172 @@ gunzip -c /opt/ktransport/backups/kt_<timestamp>.sql.gz | \
   docker exec -i kt_postgres psql -U postgres -d kt
 ```
 
+
+## Domain + TLS cutover (nitsoltech.com)
+
+Design and rationale: [`domain-and-tls-topology.md`](../.agent/specs/decisions/domain-and-tls-topology.md).
+Short version: Caddy terminates TLS at the edge as its own compose project, every app
+container moves to `127.0.0.1`, and each web bundle is rebuilt against its own HTTPS API host.
+
+### Hostnames
+
+| hostname | upstream | container |
+|---|---|---|
+| `fleetpulse.nitsoltech.com` | `127.0.0.1:8090` | `kt_web` |
+| `api.fleetpulse.nitsoltech.com` | `127.0.0.1:8080` | `kt_api` |
+| `uat.fleetpulse.nitsoltech.com` | `127.0.0.1:8082` | `kt_web_uat` |
+| `uat-api.fleetpulse.nitsoltech.com` | `127.0.0.1:8081` | `kt_api_uat` |
+
+### Step 1 — DNS (do this FIRST and let it propagate)
+
+Four `A` records at the registrar, all pointing at `129.121.132.103`:
+
+```
+fleetpulse.nitsoltech.com.          A   129.121.132.103
+api.fleetpulse.nitsoltech.com.      A   129.121.132.103
+uat.fleetpulse.nitsoltech.com.      A   129.121.132.103
+uat-api.fleetpulse.nitsoltech.com.  A   129.121.132.103
+```
+
+Caddy cannot get a certificate until these resolve — Let's Encrypt's HTTP-01 challenge works
+by connecting back to the hostname. Verify before going further:
+
+```bash
+for h in fleetpulse api.fleetpulse uat.fleetpulse uat-api.fleetpulse; do
+  echo -n "$h.nitsoltech.com -> "; dig +short "$h.nitsoltech.com"
+done
+```
+
+### Step 2 — rebuild both web bundles (before the cutover, not after)
+
+`NEXT_PUBLIC_API_URL` is inlined into the JS at **build time** (static export). Serving the
+*existing* bundle over HTTPS gives a site that loads and then fails every request: the page is
+`https://`, the baked API URL is `http://129.121.132.103:8080`, and the browser blocks that
+as mixed content. In the **ktFrontend** repo → Settings → Secrets and variables → Actions →
+Variables:
+
+| variable | value |
+|---|---|
+| `NEXT_PUBLIC_API_URL` | `https://api.fleetpulse.nitsoltech.com/api` |
+| `NEXT_PUBLIC_API_URL_UAT` | `https://uat-api.fleetpulse.nitsoltech.com/api` |
+
+Then re-run `deploy.yml` (main) and `deploy-uat.yml` (develop) so GHCR holds images built
+against the new hosts. The workflow defaults now point at these URLs too, so a rebuild cannot
+silently fall back to the raw IP.
+
+### Step 3 — API env on the VPS
+
+`/opt/ktransport/.env` — current values are `http://129.121.132.103`; `API_PUBLIC_URL` does
+not exist in the file yet and must be appended:
+
+```
+WEB_PORT=8090
+CORS_ORIGIN_0=https://fleetpulse.nitsoltech.com
+FRONTEND_BASE_URL=https://fleetpulse.nitsoltech.com
+API_PUBLIC_URL=https://api.fleetpulse.nitsoltech.com
+```
+
+`/opt/ktransport-uat/.env`:
+
+```
+CORS_ORIGIN_0=https://uat.fleetpulse.nitsoltech.com
+FRONTEND_BASE_URL=https://uat.fleetpulse.nitsoltech.com
+```
+
+### The VPS compose files have DRIFTED from this repo — edit in place, never overwrite
+
+Verified on the box 2026-12-26. The layout is **not** what this repo's files describe:
+
+| | `/opt/ktransport` (prod) | `/opt/ktransport-uat` |
+|---|---|---|
+| base compose | api, web, postgres — **no minio** | api, web, minio, postgres |
+| override | `docker-compose.override.yml` adds `minio` (`chainguard/minio:latest`, `user: "0:0"`) + the api's `Storage__*` env | none |
+
+Compose merges `docker-compose.override.yml` automatically, so prod's effective config is
+base + override. This repo's `docker-compose.yml`, by contrast, declares `minio/minio`
+inline in the base file.
+
+- **Never copy this repo's compose files over the VPS's.** Doing so would drop prod's override
+  arrangement and introduce a *second*, conflicting minio definition pointed at a different
+  image. Apply the port change by editing the file that is already there (backup first).
+- Naming services on `up` (`docker compose up -d api web`) is still the right habit — it keeps
+  a cutover from touching postgres or minio at all.
+
+Prod's `.env` is also missing keys this repo's `.env.example` has: `API_PUBLIC_URL` and the
+whole `RAZORPAY_*` block are **absent**, so Step 3 *adds* them rather than editing them.
+
+### Step 4 — cutover (this is the part with downtime)
+
+`kt_web` currently owns port 80 and has to vacate it before Caddy can bind. Copy the edge
+stack up first so the gap is seconds, not minutes:
+
+```bash
+# a) Put the edge files on the box (from deploy/edge/ in this repo).
+mkdir -p /opt/ktransport-edge
+# copy Caddyfile and docker-compose.edge.yml into /opt/ktransport-edge/
+
+# b) Pull the new images while the old ones are still serving.
+cd /opt/ktransport      && docker compose pull api web
+cd /opt/ktransport-uat  && docker compose -f docker-compose.uat.yml pull api web
+
+# c) Recreate UAT first — it is the rehearsal. Nothing public breaks if this is wrong.
+cd /opt/ktransport-uat  && docker compose -f docker-compose.uat.yml up -d api web
+
+# d) Recreate prod. Port 80 is released here; the site is down until (e).
+cd /opt/ktransport      && docker compose up -d api web
+
+# e) Start the edge. Caddy requests four certificates on first boot.
+cd /opt/ktransport-edge && docker compose -f docker-compose.edge.yml up -d
+docker compose -f docker-compose.edge.yml logs -f caddy   # watch for "certificate obtained"
+```
+
+### Step 5 — verify
+
+```bash
+# Certificates and routing
+curl -sSI https://fleetpulse.nitsoltech.com        | head -1
+curl -sS  https://api.fleetpulse.nitsoltech.com/health
+curl -sSI https://uat.fleetpulse.nitsoltech.com    | head -1
+curl -sS  https://uat-api.fleetpulse.nitsoltech.com/health
+
+# The raw ports must now REFUSE from outside the box — if any of these answer,
+# there is still a plaintext route that bypasses TLS. Run from your laptop:
+for p in 80 8080 8081 8082; do
+  echo -n "129.121.132.103:$p -> "
+  curl -sS -m 5 -o /dev/null -w '%{http_code}\n' "http://129.121.132.103:$p" || echo refused
+done
+```
+
+Port 80 answering is expected and correct — that is Caddy, redirecting to HTTPS. 8080/8081/8082
+must refuse.
+
+Then, in a browser: open `https://fleetpulse.nitsoltech.com`, log in, and check the network
+tab shows calls going to `api.fleetpulse.nitsoltech.com` with **no mixed-content warnings**.
+Upload a file and confirm the returned URL is `https://api.fleetpulse...` and not
+`http://127.0.0.1:8080` — that is the check that `UseForwardedHeaders` is working.
+
+### Rollback
+
+The edge is a separate project, so backing out does not touch app images:
+
+```bash
+cd /opt/ktransport-edge && docker compose -f docker-compose.edge.yml down
+# then put prod web back on :80
+cd /opt/ktransport && WEB_PORT=80 docker compose up -d web   # or edit .env back
+```
+
+The old bundle still works over plain HTTP against the IP, because `CORS_ORIGIN_0` would need
+reverting too — do that in the same step if rolling back fully.
+
+### After the cutover
+
+- Register the Razorpay webhook as `https://api.fleetpulse.nitsoltech.com/api/billing/webhook`
+  **before** switching `RAZORPAY_ADAPTER` to `Live`. The webhook is the only source of
+  entitlement truth, so a wrong URL means paid tenants get nothing.
+- Reserve `api`, `uat`, `uat-api`, `www` and `admin` as tenant slugs before any
+  per-tenant subdomain feature ships.
+- `support@fleetpulse.io` is still hard-coded in the frontend's login and settings pages —
+  a domain the platform does not own. Point it at `nitsoltech.com`.
 ## Known follow-ups (not blockers for today's deploy)
 
 - **UAT gets no automated backup.** The nightly cron job only dumps
@@ -143,10 +309,7 @@ gunzip -c /opt/ktransport/backups/kt_<timestamp>.sql.gz | \
   once there's a real secrets-management process in place.
 - **Offsite backup copy (Layer 2)** — see "Database backups" above.
 
-- **No HTTPS.** `Program.cs` calls `UseHttpsRedirection()` unconditionally, but
-  it degrades to a harmless logged warning (no forced redirect) when no HTTPS
-  port is configured — plain HTTP works today. Add a domain + reverse-proxy TLS
-  (Caddy or nginx+certbot in front of `api`+`web`) as the next infra slice.
+- ~~**No HTTPS.**~~ Resolved — see "Domain + TLS cutover" below.
 - **No zero-downtime deploy.** `docker compose up -d <service>` briefly drops
   that service while the new container starts. Fine for a low-traffic pilot;
   revisit with a second container + health-gated swap if uptime matters later.
