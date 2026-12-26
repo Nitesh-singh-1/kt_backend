@@ -486,6 +486,14 @@ namespace KTransport.API.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("order_id");
 
+                    b.Property<DateTime?>("PeriodEnd")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("period_end");
+
+                    b.Property<DateTime?>("PeriodStart")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("period_start");
+
                     b.Property<string>("RazorpayEventId")
                         .HasMaxLength(80)
                         .HasColumnType("character varying(80)")

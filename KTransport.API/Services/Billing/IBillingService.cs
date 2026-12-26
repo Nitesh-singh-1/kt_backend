@@ -23,6 +23,13 @@ namespace KTransport.API.Services.Billing
         Task<List<BillingOrderDto>> GetOrdersAsync(string? status, CancellationToken ct = default);
 
         /// <summary>
+        /// The receipt for an order's captured payment. Scoped to the caller's tenant, so a
+        /// guessed order id from another tenant resolves to nothing rather than to a document
+        /// naming someone else's company.
+        /// </summary>
+        Task<PaymentReceiptDto?> GetReceiptAsync(long orderId, CancellationToken ct = default);
+
+        /// <summary>
         /// Purchasable plans for the current tenant's plan picker — active plans with a payable price,
         /// each flagged <c>isCurrent</c> against the tenant's live subscription. Supplies the plan id the
         /// checkout call needs (the subscription status DTO does not carry one).

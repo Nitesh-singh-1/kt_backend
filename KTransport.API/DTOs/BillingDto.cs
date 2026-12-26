@@ -125,6 +125,51 @@ namespace KTransport.API.DTOs
         public string Status { get; set; } = string.Empty;
     }
 
+    /// <summary>
+    /// A customer-facing receipt for one captured payment.
+    ///
+    /// Deliberately a receipt and not a tax invoice: subscription pricing here is
+    /// plan-bundled with no GST component, so there is no tax to itemise and calling it an
+    /// invoice would misstate what it is. If GST is ever charged on subscriptions this needs
+    /// a tax breakdown and a different document title.
+    ///
+    /// Carries only transactional facts. The seller's own legal identity is static
+    /// application config, not per-payment data, so the client renders that block.
+    /// </summary>
+    public class PaymentReceiptDto
+    {
+        /// <summary>Stable, human-quotable reference. Derived from the payment, never re-generated.</summary>
+        public string ReceiptNo { get; set; } = string.Empty;
+
+        public DateTime IssuedAt { get; set; }
+
+        public string BuyerName { get; set; } = string.Empty;
+
+        public string PlanName { get; set; } = string.Empty;
+        public string PlanTier { get; set; } = string.Empty;
+        public int CycleMonths { get; set; }
+
+        /// <summary>The access window bought. Null only for captures predating the column.</summary>
+        public DateTime? PeriodStart { get; set; }
+        public DateTime? PeriodEnd { get; set; }
+
+        public decimal Amount { get; set; }
+        public string Currency { get; set; } = "INR";
+
+        /// <summary>upi, card, netbanking … as the gateway reported it.</summary>
+        public string? Method { get; set; }
+        public DateTime? PaidAt { get; set; }
+
+        /// <summary>Gateway references, so a disputed payment can be traced on both sides.</summary>
+        public string RazorpayPaymentId { get; set; } = string.Empty;
+        public string RazorpayOrderId { get; set; } = string.Empty;
+        public long OrderId { get; set; }
+
+        /// <summary>True when any refund against this payment has been processed.</summary>
+        public bool Refunded { get; set; }
+        public decimal RefundedAmount { get; set; }
+    }
+
     public class BillingOrderDto
     {
         public long Id { get; set; }

@@ -192,7 +192,7 @@ namespace KTransport.API.Services.Billing
                 return; // grant already applied on first processing
             }
 
-            _db.BillingPayments.Add(new BillingPayment
+            var payment = new BillingPayment
             {
                 TenantId = order.TenantId,
                 OrderId = order.Id,
@@ -207,12 +207,15 @@ namespace KTransport.API.Services.Billing
                 RazorpayEventId = eventId,
                 CapturedAt = capturedAt,
                 CreatedAt = DateTime.UtcNow,
-            });
+            };
+            _db.BillingPayments.Add(payment);
             order.Status = OrderStatus.Paid;
             order.UpdatedAt = DateTime.UtcNow;
             await _db.SaveChangesAsync(ct);
 
-            await GrantEntitlementAsync(order, ct);
+            // The grant stamps the window it produced onto this payment, inside the same
+            // transaction, so a receipt can state the period without reconstructing it.
+            await GrantEntitlementAsync(order, payment, ct);
         }
 
         /// <summary>
@@ -388,7 +391,7 @@ namespace KTransport.API.Services.Billing
         /// plan's modules are enabled. The duration is read off the order, never from current
         /// pricing, so re-pricing a cycle can never change what an already-paid order granted.
         /// </summary>
-        private async Task GrantEntitlementAsync(BillingOrder order, CancellationToken ct)
+        private async Task GrantEntitlementAsync(BillingOrder order, BillingPayment? payment, CancellationToken ct)
         {
             var plan = await _db.SubscriptionPlans.FirstOrDefaultAsync(p => p.Id == order.TargetPlanId, ct);
             if (plan == null)
@@ -408,6 +411,12 @@ namespace KTransport.API.Services.Billing
             // this stays correct for every historical row without a backfill.
             var months = order.CycleMonths > 0 ? order.CycleMonths : 1;
             var newExpiry = baseDate.AddMonths(months);
+
+            if (payment != null)
+            {
+                payment.PeriodStart = baseDate;
+                payment.PeriodEnd = newExpiry;
+            }
 
             if (sub == null)
             {

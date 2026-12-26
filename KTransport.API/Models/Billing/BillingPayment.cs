@@ -48,6 +48,22 @@ namespace KTransport.API.Models.Billing
 
         public DateTime? CapturedAt { get; set; }
 
+        /// <summary>
+        /// The access window this payment bought, stamped at grant time.
+        ///
+        /// It cannot be derived afterwards. The grant extends from whichever is later, the
+        /// current expiry or now, so once a later renewal has moved the expiry the original
+        /// window is unrecoverable. A receipt has to state the period the customer paid for,
+        /// so the fact is recorded on the payment — which is already an append-only row — at
+        /// the moment it is true.
+        ///
+        /// Null for a failed payment, and for captures recorded before this column existed.
+        /// </summary>
+        public DateTime? PeriodStart { get; set; }
+
+        /// <inheritdoc cref="PeriodStart"/>
+        public DateTime? PeriodEnd { get; set; }
+
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     }
 }

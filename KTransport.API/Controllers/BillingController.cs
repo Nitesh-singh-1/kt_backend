@@ -53,6 +53,19 @@ namespace KTransport.API.Controllers
         public async Task<ActionResult<List<BillingOrderDto>>> GetOrders([FromQuery] string? status, CancellationToken ct)
             => Ok(await _billing.GetOrdersAsync(status, ct));
 
+        /// <summary>
+        /// Receipt for an order's captured payment. 404 when the order is not this tenant's,
+        /// or when no payment was ever captured against it — the same answer either way, so a
+        /// caller cannot probe for the existence of another tenant's orders.
+        /// </summary>
+        [HttpGet("orders/{id:long}/receipt")]
+        [RequirePermission("billing.subscription.manage")]
+        public async Task<ActionResult<PaymentReceiptDto>> GetReceipt(long id, CancellationToken ct)
+        {
+            var receipt = await _billing.GetReceiptAsync(id, ct);
+            return receipt == null ? NotFound(new { message = "No receipt exists for this order." }) : Ok(receipt);
+        }
+
         [HttpGet("plans")]
         [RequirePermission("billing.subscription.manage")]
         public async Task<ActionResult<List<BillingPlanDto>>> GetPlans(CancellationToken ct)

@@ -184,6 +184,56 @@ namespace KTransport.API.Services.Billing
             };
         }
 
+        /// <inheritdoc />
+        public async Task<PaymentReceiptDto?> GetReceiptAsync(long orderId, CancellationToken ct = default)
+        {
+            var tenantId = _tenant.CurrentTenantId;
+
+            var order = await _db.BillingOrders.IgnoreQueryFilters()
+                .FirstOrDefaultAsync(o => o.Id == orderId && o.TenantId == tenantId, ct);
+            if (order == null) return null;
+
+            // A receipt exists for money actually taken. An unpaid or failed order has none,
+            // and issuing a document for one would assert a payment that never happened.
+            var payment = await _db.BillingPayments.IgnoreQueryFilters()
+                .Where(p => p.OrderId == order.Id && p.TenantId == tenantId && p.Status == PaymentStatus.Captured)
+                .OrderByDescending(p => p.Id)
+                .FirstOrDefaultAsync(ct);
+            if (payment == null) return null;
+
+            var plan = await _db.SubscriptionPlans.FirstOrDefaultAsync(p => p.Id == order.TargetPlanId, ct);
+            var tenantName = await _db.Tenants.IgnoreQueryFilters()
+                .Where(t => t.Id == tenantId).Select(t => t.Name).FirstOrDefaultAsync(ct);
+
+            // Refunding does not revoke access (ADR §6), so a refund is stated on the receipt
+            // rather than voiding it: the document still records what was paid and for what.
+            var refunds = await _db.BillingRefunds.IgnoreQueryFilters()
+                .Where(r => r.PaymentId == payment.Id && r.Status == RefundStatus.Processed)
+                .Select(r => r.Amount)
+                .ToListAsync(ct);
+
+            return new PaymentReceiptDto
+            {
+                ReceiptNo = BillingReceiptNumber.Build(payment.CapturedAt ?? payment.CreatedAt, payment.Id),
+                IssuedAt = payment.CapturedAt ?? payment.CreatedAt,
+                BuyerName = tenantName ?? string.Empty,
+                PlanName = plan?.Name ?? string.Empty,
+                PlanTier = plan?.Tier ?? string.Empty,
+                CycleMonths = order.CycleMonths > 0 ? order.CycleMonths : 1,
+                PeriodStart = payment.PeriodStart,
+                PeriodEnd = payment.PeriodEnd,
+                Amount = payment.Amount,
+                Currency = payment.Currency,
+                Method = payment.Method,
+                PaidAt = payment.CapturedAt,
+                RazorpayPaymentId = payment.RazorpayPaymentId,
+                RazorpayOrderId = payment.RazorpayOrderId,
+                OrderId = order.Id,
+                Refunded = refunds.Count > 0,
+                RefundedAmount = refunds.Sum(),
+            };
+        }
+
         public async Task<List<BillingOrderDto>> GetOrdersAsync(string? status, CancellationToken ct = default)
         {
             var tenantId = _tenant.CurrentTenantId;

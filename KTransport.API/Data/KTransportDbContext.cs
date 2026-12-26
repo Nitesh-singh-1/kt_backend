@@ -1548,6 +1548,8 @@ public partial class KTransportDbContext : DbContext
             entity.Property(e => e.Tax).HasPrecision(14, 2).HasColumnName("tax");
             entity.Property(e => e.RazorpayEventId).HasMaxLength(80).HasColumnName("razorpay_event_id");
             entity.Property(e => e.CapturedAt).HasColumnType("timestamp without time zone").HasColumnName("captured_at");
+            entity.Property(e => e.PeriodStart).HasColumnType("timestamp without time zone").HasColumnName("period_start");
+            entity.Property(e => e.PeriodEnd).HasColumnType("timestamp without time zone").HasColumnName("period_end");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP").HasColumnType("timestamp without time zone").HasColumnName("created_at");
 
             entity.HasQueryFilter(e => _tenantContext == null || !_tenantContext.HasTenant || e.TenantId == _tenantContext.CurrentTenantId);
