@@ -142,7 +142,7 @@ namespace KTransport.API.Services.Billing
                 await tx.CommitAsync(ct);
                 return WebhookIngestResult.Processed;
             }
-            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+            catch (DbUpdateException ex) when (IsIdempotencyRace(ex))
             {
                 // Concurrent redelivery claimed the event id (or the payment id) first — safe no-op.
                 await tx.RollbackAsync(ct);
@@ -291,7 +291,7 @@ namespace KTransport.API.Services.Billing
                 await tx.CommitAsync(ct);
                 return true;
             }
-            catch (DbUpdateException ex) when (IsUniqueViolation(ex))
+            catch (DbUpdateException ex) when (IsIdempotencyRace(ex))
             {
                 // The real webhook (or a concurrent sweep) claimed the payment/recon id first — safe no-op.
                 await tx.RollbackAsync(ct);
@@ -568,7 +568,12 @@ namespace KTransport.API.Services.Billing
 
         private static string Truncate(string s, int max) => string.IsNullOrEmpty(s) || s.Length <= max ? s : s.Substring(0, max);
 
-        private static bool IsUniqueViolation(DbUpdateException ex)
-            => ex.InnerException is PostgresException pg && pg.SqlState == PgUniqueViolation;
+        /// <summary>
+        /// True only for a genuine idempotency race — see <see cref="BillingIdempotency"/> for why
+        /// anything else must stay an error rather than a silent no-op.
+        /// </summary>
+        private static bool IsIdempotencyRace(DbUpdateException ex)
+            => ex.InnerException is PostgresException pg
+               && BillingIdempotency.IsRace(pg.SqlState, pg.ConstraintName);
     }
 }
