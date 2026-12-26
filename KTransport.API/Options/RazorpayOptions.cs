@@ -42,4 +42,25 @@ public class RazorpayOptions
     public int OrderExpiryHours { get; set; } = 24;
 
     public bool IsLive => string.Equals(Adapter, "Live", System.StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The key the browser is allowed to open Razorpay Checkout with, or <c>null</c> when
+    /// this environment has none.
+    ///
+    /// A checked-in placeholder is NOT a key. <see cref="KeyId"/> ships in appsettings.json
+    /// as "DevOnlyRazorpayKeyIdNotARealCredential" so the options bind in dev and CI, and
+    /// handing that to the browser is worse than handing it nothing: the checkout page reads
+    /// a non-empty key as "a gateway is configured", loads Razorpay Checkout, and Razorpay
+    /// rejects the credential — which the customer sees as Razorpay's own "Something went
+    /// wrong" dialog on a page that never had any chance of taking a payment.
+    ///
+    /// Only a Live adapter holding a real key qualifies. Anything else returns null, which
+    /// routes the page to the dev simulator or to an honest "not configured" message.
+    /// </summary>
+    public string? PublicKeyId =>
+        IsLive
+        && !string.IsNullOrWhiteSpace(KeyId)
+        && !KeyId.StartsWith("DevOnly", System.StringComparison.OrdinalIgnoreCase)
+            ? KeyId
+            : null;
 }

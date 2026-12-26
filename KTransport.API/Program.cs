@@ -231,7 +231,17 @@ builder.Services.Configure<KTransport.API.Configuration.RazorpayOptions>(
     builder.Configuration.GetSection(KTransport.API.Configuration.RazorpayOptions.SectionName));
 builder.Services.AddHttpClient("razorpay");
 {
+    var rzpKeyId = (builder.Configuration["Razorpay:KeyId"] ?? string.Empty).Trim();
     var rzpAdapter = (builder.Configuration["Razorpay:Adapter"] ?? "Mock").Trim();
+    if (string.Equals(rzpAdapter, "Live", StringComparison.OrdinalIgnoreCase)
+        && !rzpKeyId.StartsWith("rzp_", StringComparison.OrdinalIgnoreCase))
+    {
+        // Fail loudly in the log rather than silently in a customer's browser: the checkout
+        // page would open Razorpay Checkout and Razorpay would reject the credential.
+        Console.Error.WriteLine(
+            "[Razorpay] Adapter is 'Live' but Razorpay:KeyId does not look like a Razorpay key " +
+            "(expected it to start with 'rzp_'). Checkout will report that payment is unavailable.");
+    }
     if (string.Equals(rzpAdapter, "Live", StringComparison.OrdinalIgnoreCase))
         builder.Services.AddScoped<KTransport.API.Services.Billing.IRazorpayGateway, KTransport.API.Services.Billing.LiveRazorpayGateway>();
     else

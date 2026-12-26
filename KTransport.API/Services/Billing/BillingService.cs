@@ -419,7 +419,9 @@ namespace KTransport.API.Services.Billing
         {
             BillingOrderId = order.Id,
             RazorpayOrderId = order.RazorpayOrderId,
-            KeyId = _options.KeyId,
+            // Never the raw KeyId: a placeholder would put the page into gateway mode
+            // and open Razorpay Checkout with a credential it rejects. See RazorpayOptions.PublicKeyId.
+            KeyId = _options.PublicKeyId,
             Amount = ToPaise(order.Amount),
             Currency = order.Currency,
             Receipt = order.Receipt,

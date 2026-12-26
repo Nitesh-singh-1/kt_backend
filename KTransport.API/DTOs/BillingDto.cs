@@ -26,7 +26,12 @@ namespace KTransport.API.DTOs
     {
         public long BillingOrderId { get; set; }
         public string RazorpayOrderId { get; set; } = string.Empty;
-        public string KeyId { get; set; } = string.Empty;
+        /// <summary>
+        /// Public Razorpay key id, or null when this environment has no usable gateway key.
+        /// Null is meaningful: the checkout page treats a present key as "pay through Razorpay"
+        /// and anything else as "use the dev simulator, or say payment is unavailable".
+        /// </summary>
+        public string? KeyId { get; set; }
         /// <summary>Amount in paise (Razorpay smallest unit).</summary>
         public long Amount { get; set; }
         public string Currency { get; set; } = "INR";
