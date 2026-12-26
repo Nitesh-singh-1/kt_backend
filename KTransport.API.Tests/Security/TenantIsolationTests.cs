@@ -104,8 +104,24 @@ public class TenantIsolationTests
         Assert.Equal(TenantA, ctx.CurrentTenantId); // JWT wins; header ignored
     }
 
+    /// <summary>
+    /// REVERSED from "an anonymous flow may scope via header".
+    ///
+    /// Honouring X-Tenant-ID for unauthenticated callers was a cross-tenant vector, not a
+    /// convenience: combined with the (now removed) anonymous POST /api/auth/register, which
+    /// saved a User with no TenantId for DbContext.ApplyTenantId to stamp with
+    /// CurrentTenantId, anyone who knew a tenant's GUID could mint a working login inside that
+    /// paying customer's organization. Verified end-to-end against a second tenant before the
+    /// fix. The same header also let stray anonymous reads run inside an arbitrary tenant.
+    ///
+    /// There is no safe default for "whose data is this?". An unresolvable caller now gets
+    /// Guid.Empty, which matches no tenant, so every tenant-scoped query returns nothing and
+    /// ApplyTenantId throws rather than writing an orphan row. Anonymous endpoints that
+    /// genuinely need a tenant take it explicitly (path parameter, org code, or SetTenantId
+    /// after resolving it server-side — e.g. BillingWebhookService resolves it from the order).
+    /// </summary>
     [Fact]
-    public void TenantContext_unauthenticated_caller_may_use_header()
+    public void TenantContext_unauthenticated_caller_may_not_name_a_tenant_via_header()
     {
         var http = new DefaultHttpContext();
         http.User = new ClaimsPrincipal(new ClaimsIdentity()); // no auth type ⇒ not authenticated
@@ -113,7 +129,24 @@ public class TenantIsolationTests
 
         var ctx = new TenantContext(new StaticHttpContextAccessor(http));
 
-        Assert.Equal(TenantB, ctx.CurrentTenantId); // anonymous flow may scope via header
+        Assert.Equal(Guid.Empty, ctx.CurrentTenantId);
+        Assert.False(ctx.HasTenant);
+    }
+
+    /// <summary>
+    /// The old fallback to the demo tenant was its own quiet leak: an anonymous request with no
+    /// header ran against tenant 11111111-… real data instead of resolving to nothing.
+    /// </summary>
+    [Fact]
+    public void TenantContext_unauthenticated_caller_does_not_fall_back_to_the_demo_tenant()
+    {
+        var http = new DefaultHttpContext();
+        http.User = new ClaimsPrincipal(new ClaimsIdentity());
+
+        var ctx = new TenantContext(new StaticHttpContextAccessor(http));
+
+        Assert.Equal(Guid.Empty, ctx.CurrentTenantId);
+        Assert.NotEqual(TenantContext.DefaultTenantId, ctx.CurrentTenantId);
     }
 
     private sealed class StaticHttpContextAccessor : IHttpContextAccessor

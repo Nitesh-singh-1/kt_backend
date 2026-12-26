@@ -37,21 +37,21 @@ namespace KTransport.API.Services
                     {
                         return claimTenantId;
                     }
-
-                    // 2. X-Tenant-ID header fallback — honoured ONLY for an
-                    //    unauthenticated request. An authenticated caller is pinned to
-                    //    their JWT tenant above and can never override it via a header,
-                    //    so a request-supplied tenant id is not a cross-tenant vector.
-                    var isAuthenticated = httpContext.User?.Identity?.IsAuthenticated == true;
-                    if (!isAuthenticated
-                        && httpContext.Request.Headers.TryGetValue("X-Tenant-ID", out var headerTenant)
-                        && Guid.TryParse(headerTenant.ToString(), out var headerTenantId))
-                    {
-                        return headerTenantId;
-                    }
                 }
 
-                return DefaultTenantId;
+                // 2. No trusted tenant. Deliberately NOT the X-Tenant-ID header and NOT the demo
+                //    tenant: both were cross-tenant vectors. The header let an unauthenticated
+                //    caller name ANY tenant and have the request run inside it (proven: anonymous
+                //    POST /auth/register with X-Tenant-ID minted a working login in a victim
+                //    tenant), and falling back to DefaultTenantId silently ran stray anonymous
+                //    requests against the demo tenant's real data.
+                //
+                //    Guid.Empty matches no tenant, so every tenant-scoped query returns nothing
+                //    and ApplyTenantId cannot stamp a real tenant onto a new row. Anonymous
+                //    endpoints that legitimately need a tenant must take it explicitly (a path
+                //    parameter, an org code, or SetTenantId after resolving it server-side) —
+                //    see BillingWebhookService and ConfigurationController.GetPublicConfig.
+                return Guid.Empty;
             }
         }
 

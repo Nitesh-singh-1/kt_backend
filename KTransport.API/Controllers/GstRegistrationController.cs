@@ -29,6 +29,7 @@ public class GstRegistrationController : ControllerBase
     }
 
     [HttpGet]
+    [RequirePermission("system.gst_registrations.view")]
     public async Task<IActionResult> List()
     {
         var rows = await _registrations.ListAsync();
@@ -36,6 +37,7 @@ public class GstRegistrationController : ControllerBase
     }
 
     [HttpGet("{id:long}")]
+    [RequirePermission("system.gst_registrations.view")]
     public async Task<IActionResult> Get(long id)
     {
         var row = await _registrations.GetAsync(id);
@@ -103,6 +105,7 @@ public class GstRegistrationController : ControllerBase
     }
 
     [HttpGet("{id:long}/profile")]
+    [RequirePermission("system.gst_registrations.view")]
     public async Task<IActionResult> GetProfile(long id, [FromQuery] DateOnly? onDate)
     {
         // 404 when the parent registration doesn't exist in-tenant, else return the active row (or 404).
@@ -131,6 +134,7 @@ public class GstRegistrationController : ControllerBase
     }
 
     [HttpGet("{id:long}/profile/history")]
+    [RequirePermission("system.gst_registrations.view")]
     public async Task<IActionResult> History(long id)
     {
         var reg = await _registrations.GetAsync(id);

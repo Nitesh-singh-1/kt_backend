@@ -25,6 +25,14 @@ public class TaxCalculationInputDto
     public decimal FreightAmount { get; set; }
     public bool TaxInclusive { get; set; } = false;
 
+    /// <summary>
+    /// What is being carried. Defaults to <see cref="GoodsCategory.General"/>, which resolves
+    /// exactly as before this dimension existed, so callers that do not set it are unaffected.
+    /// Set it to let the rule table apply a goods-based GTA exemption. The value is part of the
+    /// stored audit input, so a later recalculation replays the same classification.
+    /// </summary>
+    public GoodsCategory GoodsCategory { get; set; } = GoodsCategory.General;
+
     public DateOnly? TransactionDate { get; set; }
 
     public string? OverrideReason { get; set; }

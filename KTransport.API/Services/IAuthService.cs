@@ -6,7 +6,8 @@ namespace KTransport.API.Services
     public interface IAuthService
     {
         Task<AuthResponse> LoginAsync(LoginRequest request);
-        Task<AuthResponse> RegisterAsync(RegisterRequest request);
+        // RegisterAsync removed with the anonymous POST /api/auth/register endpoint it backed —
+        // see AuthController for why. Users are created by tenant onboarding or by emailed invite.
         Task<AuthResponse> ValidateTokenAsync(string token);
         Task<RequestResetCodeResponse> RequestPasswordResetCodeAsync(RequestResetCodeRequest request);
         Task<ResetPasswordResponse> VerifyAndResetPasswordAsync(VerifyAndResetPasswordRequest request);

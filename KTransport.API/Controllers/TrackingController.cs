@@ -47,6 +47,7 @@ namespace KTransport.API.Controllers
         [HttpGet]
         [Authorize]
         [RequireFeature(FeatureConstants.TRACKING)]
+        [RequirePermission("tracking.view")]
         public async Task<IActionResult> GetLiveTrackingList([FromQuery] string? search = null)
         {
             var tenantId = _tenantContext.CurrentTenantId;

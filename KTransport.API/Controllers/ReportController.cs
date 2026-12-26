@@ -24,6 +24,7 @@ namespace KTransport.API.Controllers
         }
 
         [HttpGet("booking-register")]
+        [RequirePermission("reports.booking_register.view")]
         public async Task<ActionResult<BookingRegisterReportDto>> GetBookingRegister(
             [FromQuery] DateOnly? fromDate = null,
             [FromQuery] DateOnly? toDate = null)
@@ -33,6 +34,7 @@ namespace KTransport.API.Controllers
         }
 
         [HttpGet("trip-profitability")]
+        [RequirePermission("reports.trip_profitability.view")]
         public async Task<ActionResult<TripProfitabilityReportDto>> GetTripProfitability(
             [FromQuery] DateOnly? fromDate = null,
             [FromQuery] DateOnly? toDate = null)
@@ -42,6 +44,7 @@ namespace KTransport.API.Controllers
         }
 
         [HttpGet("tax-summary")]
+        [RequirePermission("reports.tax_summary.view")]
         public async Task<ActionResult<TaxSummaryReportDto>> GetTaxSummary(
             [FromQuery] DateOnly? fromDate = null,
             [FromQuery] DateOnly? toDate = null)
@@ -51,6 +54,7 @@ namespace KTransport.API.Controllers
         }
 
         [HttpGet("party-outstanding")]
+        [RequirePermission("reports.party_outstanding.view")]
         public async Task<ActionResult<List<PartyOutstandingReportDto>>> GetPartyOutstanding()
         {
             var report = await _reportService.GetPartyOutstandingReportAsync();
@@ -58,6 +62,7 @@ namespace KTransport.API.Controllers
         }
 
         [HttpGet("vendor-payables")]
+        [RequirePermission("reports.vendor_payables.view")]
         public async Task<ActionResult<List<VendorPayableReportDto>>> GetVendorPayables()
         {
             var report = await _reportService.GetVendorPayableReportAsync();

@@ -36,84 +36,14 @@ namespace KTransport.API.Controllers
         }
 
         /// <summary>
-        /// Automated Acceptance Test Runner for SaaS Authorization & Multi-User Hierarchy.
-        /// </summary>
-        [HttpGet("test-scenarios")]
-        [AllowAnonymous]
-        public async Task<IActionResult> RunTestScenarios()
-        {
-            var tenantId = _tenantContext.CurrentTenantId;
-            var results = new List<object>();
-
-            // 1. Super User Principal
-            var superUserClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
-            {
-                new Claim(ClaimTypes.NameIdentifier, "1"),
-                new Claim(ClaimTypes.Name, "admin"),
-                new Claim(ClaimTypes.Role, "SUPER_USER"),
-                new Claim("tenant_id", tenantId.ToString())
-            }, "TestAuth"));
-
-            // 2. Sub User (Nitesh) Principal
-            var subUserClaims = new ClaimsPrincipal(new ClaimsIdentity(new[]
-            {
-                new Claim(ClaimTypes.NameIdentifier, "2"),
-                new Claim(ClaimTypes.Name, "nitesh"),
-                new Claim(ClaimTypes.Role, "SUB_USER"),
-                new Claim("tenant_id", tenantId.ToString())
-            }, "TestAuth"));
-
-            // Test 1: Super User accessing SAAS_CONFIGURATION
-            var t1 = await _authService.AuthorizeFeatureAsync(superUserClaims, tenantId, FeatureConstants.SAAS_CONFIGURATION);
-            results.Add(new { test = "Test 1: Super User -> SAAS_CONFIGURATION", passed = t1.IsAuthorized, status = t1.StatusCode, reason = t1.FailureReason });
-
-            // Test 2: Sub User (Nitesh) accessing SAAS_CONFIGURATION
-            var t2 = await _authService.AuthorizeFeatureAsync(subUserClaims, tenantId, FeatureConstants.SAAS_CONFIGURATION);
-            results.Add(new { test = "Test 2: Sub User (Nitesh) -> SAAS_CONFIGURATION", passed = !t2.IsAuthorized && t2.StatusCode == 403, status = t2.StatusCode, reason = t2.FailureReason });
-
-            // Test 3: Sub User (Nitesh) accessing GOOD_RECEIPT (assigned)
-            var t3 = await _authService.AuthorizeFeatureAsync(subUserClaims, tenantId, FeatureConstants.GOOD_RECEIPT);
-            results.Add(new { test = "Test 3: Sub User (Nitesh) -> GOOD_RECEIPT (assigned)", passed = t3.IsAuthorized, status = t3.StatusCode, reason = t3.FailureReason });
-
-            // Test 4: Dynamic menu for Super User contains SaaS Configuration
-            var superMenu = await _navService.GetDynamicMenuAsync(tenantId, "SUPER_USER", "admin");
-            bool superHasSettings = superMenu.Any(m => m.Id == "system" && m.Children != null && m.Children.Any(c => c.Id == "system.settings"));
-            results.Add(new { test = "Test 4: Super User Menu contains SaaS Configuration", passed = superHasSettings });
-
-            // Test 5: Dynamic menu for Sub User (Nitesh) DOES NOT contain SaaS Configuration or Tenant Admin
-            var niteshMenu = await _navService.GetDynamicMenuAsync(tenantId, "SUB_USER", "nitesh");
-            bool niteshHasSettings = niteshMenu.Any(m => m.Id == "system" || m.Id == "clients" || (m.Children != null && m.Children.Any(c => c.Id == "system.settings" || c.Id == "system.onboard")));
-            results.Add(new { test = "Test 5: Sub User (Nitesh) Menu EXCLUDES SaaS Configuration & Clients", passed = !niteshHasSettings });
-
-            // Test 6: Effective Access Intersection (Organization Subscription ∩ User Permissions)
-            var effectiveFeatures = await _authService.GetEffectiveFeaturesForUserAsync(tenantId, "SUB_USER", "nitesh");
-            bool niteshNoSettings = !effectiveFeatures.Contains(FeatureConstants.SAAS_CONFIGURATION);
-            results.Add(new { test = "Test 6: Effective Access Intersection excludes SAAS_CONFIGURATION", passed = niteshNoSettings });
-
-            return Ok(new
-            {
-                allPassed = results.All(r => (bool)((dynamic)r).passed),
-                timestamp = DateTime.UtcNow,
-                tenantId = tenantId,
-                totalTests = results.Count,
-                results = results
-            });
-        }
-
-        /// <summary>
         /// Get the dynamic hierarchical menu configured for the active tenant and caller's role / user assignment.
         /// </summary>
         [HttpGet("menu")]
-        [AllowAnonymous]
+        [Authorize]
         public async Task<ActionResult<List<DynamicMenuItemDto>>> GetMenu()
         {
-            var tenantId = _tenantContext.CurrentTenantId;
-            var role = User.FindFirst(ClaimTypes.Role)?.Value 
-                       ?? User.FindFirst("role")?.Value 
-                       ?? "admin";
-            var userIdOrName = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
-                               ?? User.FindFirst(ClaimTypes.Name)?.Value
-                               ?? User.FindFirst("sub")?.Value;
+            var (tenantId, role, userIdOrName) = ResolveCaller();
+            if (tenantId == Guid.Empty) return Forbid();
 
             var menu = await _navService.GetDynamicMenuAsync(tenantId, role, userIdOrName);
             return Ok(menu);
@@ -123,19 +53,38 @@ namespace KTransport.API.Controllers
         /// Get active permission keys for the caller (for UI element gating and route protection).
         /// </summary>
         [HttpGet("permissions")]
-        [AllowAnonymous]
+        [Authorize]
         public async Task<ActionResult<List<string>>> GetPermissions()
         {
+            var (tenantId, role, userIdOrName) = ResolveCaller();
+            if (tenantId == Guid.Empty) return Forbid();
+
+            var permissions = await _navService.GetUserPermissionsAsync(tenantId, role, userIdOrName);
+            return Ok(permissions);
+        }
+
+        /// <summary>
+        /// The caller's tenant, role and identity, taken ONLY from verified JWT claims.
+        ///
+        /// Both of these endpoints used to be [AllowAnonymous] and defaulted a missing role claim
+        /// to <c>"admin"</c>. That meant an unauthenticated request (with X-Tenant-ID naming any
+        /// tenant) was answered as though it came from that tenant's administrator, and any token
+        /// lacking a role claim silently escalated to admin. There is no safe default for "who is
+        /// asking": an unresolvable caller gets Guid.Empty and is refused by the callers above.
+        /// </summary>
+        private (Guid tenantId, string role, string? userIdOrName) ResolveCaller()
+        {
             var tenantId = _tenantContext.CurrentTenantId;
-            var role = User.FindFirst(ClaimTypes.Role)?.Value 
-                       ?? User.FindFirst("role")?.Value 
-                       ?? "admin";
+
+            var role = User.FindFirst(ClaimTypes.Role)?.Value
+                       ?? User.FindFirst("role")?.Value
+                       ?? string.Empty;
+
             var userIdOrName = User.FindFirst(ClaimTypes.NameIdentifier)?.Value
                                ?? User.FindFirst(ClaimTypes.Name)?.Value
                                ?? User.FindFirst("sub")?.Value;
 
-            var permissions = await _navService.GetUserPermissionsAsync(tenantId, role, userIdOrName);
-            return Ok(permissions);
+            return (tenantId, role, userIdOrName);
         }
 
         /// <summary>

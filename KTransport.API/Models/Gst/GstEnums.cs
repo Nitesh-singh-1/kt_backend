@@ -54,3 +54,31 @@ public enum GstTaxTreatment
     Exempt = 3,
     OutOfScope = 4
 }
+
+/// <summary>
+/// What is being carried, to the level of detail GST actually cares about.
+///
+/// GTA exemptions turn on the NATURE of the goods, not just on who is paying whom — so without
+/// this dimension the rule table cannot express them at all and every consignment resolves to a
+/// taxable rule. <see cref="General"/> is the catch-all; the rest are the categories that appear
+/// in the exemption entries for transport of goods by road.
+///
+/// A <see cref="GstRule"/> leaves its category NULL to mean "any goods"; a row that names a
+/// category is more specific and wins over the general row (see GstRuleRepository.FindOneAsync).
+/// Which categories are actually exempt, and from when, is DATA — rows in gst_rules with their
+/// own effective dates and notification reference — never logic in the engine.
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum GoodsCategory
+{
+    General = 0,
+    AgriculturalProduce = 1,
+    MilkSaltFoodgrain = 2,
+    OrganicManure = 3,
+    NewspaperOrMagazine = 4,
+    ReliefMaterial = 5,
+    DefenceEquipment = 6,
+    /// <summary>Registered-brand / packaged goods, called out separately because several
+    /// exemption entries explicitly exclude them.</summary>
+    BrandedPackaged = 7
+}

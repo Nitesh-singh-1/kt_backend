@@ -17,6 +17,21 @@ public class GstRuleRepository : IGstRuleRepository
         _db = db;
     }
 
+    /// <summary>
+    /// Resolve the one rule that governs this supply.
+    ///
+    /// The seven-part tuple must match exactly, as before. The two narrowing dimensions added
+    /// for GTA exemptions — goods category and a freight ceiling — are OPTIONAL on a rule, and a
+    /// rule that leaves one NULL applies regardless of that dimension. So a row can say
+    /// "agricultural produce is exempt" or "at or below this freight, exempt" without having to
+    /// restate every other combination.
+    ///
+    /// Where both a narrow row and the general row could apply, the NARROWER one wins:
+    /// goods-category match first (the statutory exemptions are written about specific goods),
+    /// then a freight ceiling, then the latest EffectiveFrom. Ordering is explicit rather than
+    /// left to insertion order so the same input always resolves to the same rule — which the
+    /// audit trail and any later recalculation both depend on.
+    /// </summary>
     public async Task<GstRule?> FindOneAsync(
         GstServiceType serviceType,
         bool providerIsGta,
@@ -25,7 +40,9 @@ public class GstRuleRepository : IGstRuleRepository
         GtaTaxScheme gtaTaxScheme,
         RecipientCategory recipientCategory,
         PosRelation posRelation,
-        DateOnly onDate)
+        DateOnly onDate,
+        GoodsCategory? goodsCategory = null,
+        decimal? freightAmount = null)
     {
         return await _db.GstRules
             .Where(r => r.Active)
@@ -38,7 +55,17 @@ public class GstRuleRepository : IGstRuleRepository
             .Where(r => r.PosRelation == posRelation)
             .Where(r => r.EffectiveFrom <= onDate)
             .Where(r => r.EffectiveTo == null || r.EffectiveTo >= onDate)
-            .OrderByDescending(r => r.EffectiveFrom)
+            // A category-specific row only applies to that category; a NULL row applies to all.
+            .Where(r => r.GoodsCategory == null || r.GoodsCategory == goodsCategory)
+            // A ceiling row only applies at or below its ceiling. With no amount supplied, a
+            // ceiling row cannot be shown to apply, so it is skipped rather than guessed at.
+            .Where(r => r.MaxFreightAmount == null
+                        || (freightAmount != null && freightAmount <= r.MaxFreightAmount))
+            .OrderByDescending(r => r.GoodsCategory != null)
+            .ThenByDescending(r => r.MaxFreightAmount != null)
+            // Among competing ceilings, the tightest one is the most specific.
+            .ThenBy(r => r.MaxFreightAmount)
+            .ThenByDescending(r => r.EffectiveFrom)
             .FirstOrDefaultAsync();
     }
 

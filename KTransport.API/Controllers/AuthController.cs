@@ -96,25 +96,19 @@ namespace KTransport.API.Controllers
             return Ok(response);
         }
 
-        [HttpPost("register")]
-        [AllowAnonymous]
-        [EnableRateLimiting("AuthPolicy")]
-        public async Task<ActionResult<AuthResponse>> Register([FromBody] RegisterRequest request)
-        {
-            if (!ModelState.IsValid)
-            {
-                return BadRequest(ModelState);
-            }
-
-            var response = await _authService.RegisterAsync(request);
-
-            if (!response.Success)
-            {
-                return BadRequest(response);
-            }
-
-            return Ok(response);
-        }
+        // REMOVED: POST /api/auth/register (anonymous self-registration).
+        //
+        // It created a User with no TenantId, which DbContext.ApplyTenantId then stamped with
+        // TenantContext.CurrentTenantId — and for an unauthenticated caller that was whatever
+        // X-Tenant-ID said. So anyone who knew (or guessed) a tenant's GUID could mint a working
+        // login inside that paying customer's organization and read anything gated by only
+        // [Authorize]. Verified against a second tenant before removal.
+        //
+        // Nothing in the product used it: an organization is created by POST /api/tenant/onboard
+        // (which provisions tenant + admin together) and teammates join by emailed invite via
+        // POST /api/auth/accept-invite. Both paths establish the tenant server-side, so neither
+        // needs — or trusts — a caller-supplied tenant. The two header vectors it relied on are
+        // closed as well (see TenantContext and DbContext.ApplyTenantId).
 
         /// <summary>
         /// Public username availability check for onboarding / user creation forms.

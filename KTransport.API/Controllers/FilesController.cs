@@ -1,3 +1,4 @@
+using KTransport.API.Authorization;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -58,6 +59,10 @@ namespace KTransport.API.Controllers
         /// </summary>
         [HttpPost]
         [RequestSizeLimit(12 * 1024 * 1024)]
+        // Uploading is gated by "may I attach a document anywhere?" — POD capture, invoice
+        // documents, or tenant branding. A user with none of these has no reason to put bytes in
+        // the tenant's object store, and ungated it was free hosting for any authenticated account.
+        [RequirePermission("pod.create", "pod.edit", "billing.invoices.create", "billing.invoices.edit", "billing.bill_book.create", "system.settings.edit")]
         public async Task<IActionResult> Upload(
             IFormFile file,
             [FromForm] string documentType,

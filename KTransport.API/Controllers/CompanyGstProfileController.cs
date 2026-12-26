@@ -31,6 +31,7 @@ public class CompanyGstProfileController : ControllerBase
 
     /// <summary>DEPRECATED — Returns the principal registration's active profile in the legacy shape.</summary>
     [HttpGet]
+    [RequirePermission("system.gst_registrations.view")]
     [Obsolete]
     public async Task<IActionResult> GetActive([FromQuery] DateOnly? onDate)
     {
@@ -42,6 +43,7 @@ public class CompanyGstProfileController : ControllerBase
 
     /// <summary>DEPRECATED — Reverse-chronological history of the principal registration's profile.</summary>
     [HttpGet("history")]
+    [RequirePermission("system.gst_registrations.view")]
     [Obsolete]
     public async Task<IActionResult> History()
     {

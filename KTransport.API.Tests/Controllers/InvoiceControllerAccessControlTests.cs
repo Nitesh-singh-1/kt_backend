@@ -211,24 +211,44 @@ public class InvoiceControllerAccessControlTests
         Assert.Null(ctx.Result);
     }
 
+    /// <summary>
+    /// SUPERSEDES TASK-042's "reads stay at the module gate only".
+    ///
+    /// That rule meant any user of a tenant with the Billing module could list and open every
+    /// invoice — customer names, amounts, outstanding balances — regardless of the permission
+    /// matrix. It is the read-side twin of the action-level hole the earlier RBAC-hardening
+    /// work already closed for mutations (see InvoiceController_Mutations_RequireBillBookPermission,
+    /// whose note records removing the mutating endpoints from this same list).
+    ///
+    /// TASK-042's actual concern is preserved: invoice reads must NOT demand a Bill Book key.
+    /// They now require <c>billing.invoices.view</c>, which already exists in the catalog and is
+    /// already granted to every role that is meant to see invoices (admin, accountant,
+    /// billing_executive, supervisor, viewer) — so this makes the API honour the matrix an
+    /// administrator has already configured instead of bypassing it.
+    ///
+    /// The lookup is deliberately wider: settling a receipt means finding the invoice it pays,
+    /// so a receipts permission is also sufficient there.
+    /// </summary>
     [Fact]
-    public void InvoiceController_ReadEndpoints_DoNotCarryRequirePermissionAttribute()
+    public void InvoiceController_ReadEndpoints_RequireInvoiceViewNotBillBook()
     {
-        // READS stay at the module gate only: a user with the Billing module
-        // (even without the Bill Book sub-feature) can still LIST / VIEW invoices,
-        // per TASK-042's acceptance list.
-        //
-        // NOTE: the mutating endpoints (UpdateInvoice, RecordPayment, VoidInvoice)
-        // were removed from this list by the RBAC-hardening work — see
-        // InvoiceController_Mutations_RequireBillBookPermission below. Leaving a
-        // void/payment/edit reachable by any billing-module user (including a
-        // viewer) is exactly the action-level hole that work closed.
         foreach (var name in new[] { nameof(InvoiceController.GetInvoices), nameof(InvoiceController.GetInvoiceById), nameof(InvoiceController.GetInvoiceLookup) })
         {
             var mi = typeof(InvoiceController).GetMethod(name, BindingFlags.Instance | BindingFlags.Public);
             Assert.NotNull(mi);
-            var hasAttr = mi!.GetCustomAttributes(typeof(RequirePermissionAttribute), inherit: true).Any();
-            Assert.False(hasAttr, $"{name} must NOT carry [RequirePermission] — it stays at the module gate only.");
+
+            var attrs = mi!.GetCustomAttributes(typeof(RequirePermissionAttribute), inherit: true)
+                .Cast<RequirePermissionAttribute>()
+                .ToList();
+            Assert.True(attrs.Count > 0, $"{name} must carry [RequirePermission] — an ungated read exposes every invoice.");
+
+            var keysField = typeof(RequirePermissionAttribute)
+                .GetField("_permissionKeys", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.NotNull(keysField);
+            var keys = attrs.SelectMany(a => (string[])keysField!.GetValue(a)!).ToList();
+
+            Assert.Contains("billing.invoices.view", keys);
+            Assert.DoesNotContain(keys, k => k.StartsWith("billing.bill_book.", StringComparison.Ordinal));
         }
     }
 

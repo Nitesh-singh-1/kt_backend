@@ -27,6 +27,7 @@ public class PartyGstProfileController : ControllerBase
     }
 
     [HttpGet]
+    [RequirePermission("master_data.parties.view")]
     public async Task<IActionResult> GetActive(int partyId, [FromQuery] DateOnly? onDate)
     {
         var dto = await _profiles.GetActivePartyAsync(partyId, onDate);
@@ -34,6 +35,7 @@ public class PartyGstProfileController : ControllerBase
     }
 
     [HttpGet("history")]
+    [RequirePermission("master_data.parties.view")]
     public async Task<IActionResult> History(int partyId)
     {
         var rows = await _profiles.ListPartyHistoryAsync(partyId);

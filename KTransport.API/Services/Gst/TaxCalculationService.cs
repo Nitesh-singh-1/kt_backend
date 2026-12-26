@@ -185,7 +185,9 @@ public class TaxCalculationService : ITaxCalculationService
             gtaTaxScheme: x.GtaTaxScheme,
             recipientCategory: x.RecipientCategory,
             posRelation: posRelation,
-            onDate: txnDate);
+            onDate: txnDate,
+            goodsCategory: x.GoodsCategory,
+            freightAmount: x.FreightAmount);
 
         if (rule == null) throw new GstRuleUnresolvedException(x);
 

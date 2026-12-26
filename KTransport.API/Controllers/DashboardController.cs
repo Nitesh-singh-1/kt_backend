@@ -1,3 +1,4 @@
+using KTransport.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using KTransport.API.Models;
@@ -23,6 +24,7 @@ namespace KTransport.API.Controllers
         /// Get overall dashboard statistics
         /// </summary>
         [HttpGet("stats")]
+        [RequirePermission("dashboard.view")]
         public async Task<ActionResult<DashboardResponse>> GetDashboardStats()
         {
             var response = await _dashboardService.GetDashboardStatsAsync();
@@ -39,6 +41,7 @@ namespace KTransport.API.Controllers
         /// Get revenue statistics
         /// </summary>
         [HttpGet("revenue")]
+        [RequirePermission("dashboard.view")]
         public async Task<ActionResult<RevenueResponse>> GetRevenueStats()
         {
             var response = await _dashboardService.GetRevenueStatsAsync();
@@ -55,6 +58,7 @@ namespace KTransport.API.Controllers
         /// Get business analytics / KPIs (sales-vs-recovery, margin, trend, top customers) over a rolling window.
         /// </summary>
         [HttpGet("analytics")]
+        [RequirePermission("analytics.view")]
         public async Task<ActionResult<KTransport.API.DTOs.BusinessAnalyticsDto>> GetBusinessAnalytics([FromQuery] int months = 6)
         {
             var result = await _dashboardService.GetBusinessAnalyticsAsync(months);
@@ -65,6 +69,7 @@ namespace KTransport.API.Controllers
         /// Get dashboard statistics for a specific date range
         /// </summary>
         [HttpGet("stats/daterange")]
+        [RequirePermission("dashboard.view")]
         public async Task<ActionResult<DashboardResponse>> GetDashboardStatsByDateRange(
             [FromQuery] DateTime startDate, 
             [FromQuery] DateTime endDate)

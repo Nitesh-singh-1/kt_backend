@@ -20,6 +20,27 @@ public class GstRule
     public RecipientCategory RecipientCategory { get; set; }
     public PosRelation PosRelation { get; set; }
 
+    // ── Optional narrowing dimensions ────────────────────────────────────────
+    // Both are NULL on a general rule, which is why adding them changes nothing for the rules
+    // already in the table. A row that sets either is MORE SPECIFIC and is preferred by
+    // GstRuleRepository.FindOneAsync over the general row for the same input tuple.
+
+    /// <summary>
+    /// Restricts this rule to one kind of goods. NULL = applies whatever is being carried.
+    /// Needed because GTA exemptions turn on what is in the truck (agricultural produce, milk,
+    /// relief material and so on), which the tuple could not previously express.
+    /// </summary>
+    public GoodsCategory? GoodsCategory { get; set; }
+
+    /// <summary>
+    /// Upper freight bound, inclusive, in rupees. NULL = no ceiling. This is what lets a
+    /// small-consignment threshold be expressed as data — e.g. "exempt at or below ₹X" — with
+    /// its own effective window, so withdrawing such a threshold is just closing the row's
+    /// EffectiveTo rather than changing code. A historical recalculation still replays the
+    /// transaction date and therefore still sees the threshold that applied back then.
+    /// </summary>
+    public decimal? MaxFreightAmount { get; set; }
+
     // Resolved treatment
     public GstTaxTreatment TaxTreatment { get; set; }
     public decimal? GstRate { get; set; }

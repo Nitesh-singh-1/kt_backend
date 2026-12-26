@@ -29,6 +29,42 @@ namespace KTransport.API.Models
         public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
         public virtual ICollection<TenantSubscription> TenantSubscriptions { get; set; } = new List<TenantSubscription>();
+
+        /// <summary>Purchasable durations for this plan. See <see cref="SubscriptionPlanCycle"/>.</summary>
+        public virtual ICollection<SubscriptionPlanCycle> Cycles { get; set; } = new List<SubscriptionPlanCycle>();
+    }
+
+    /// <summary>
+    /// One purchasable duration of a plan (1 / 3 / 6 / 12 months) and the total charged for it.
+    /// Its own table rather than price columns on <see cref="SubscriptionPlan"/>: those would be
+    /// three related nullables (DB Rule 5) and would mix pricing with capability limits (Rule 2).
+    ///
+    /// The DISCOUNT IS NOT STORED — it is derived as (MonthlyPrice x Months) - Price at read time.
+    /// Storing both invites them to drift, and only one of the two is what we actually charge.
+    /// See ADR .agent/specs/decisions/multi-month-billing-cycles.md.
+    /// </summary>
+    public class SubscriptionPlanCycle
+    {
+        public Guid Id { get; set; } = Guid.NewGuid();
+
+        public Guid SubscriptionPlanId { get; set; }
+
+        public virtual SubscriptionPlan? SubscriptionPlan { get; set; }
+
+        /// <summary>Number of months this purchase buys. Unique per plan.</summary>
+        public int Months { get; set; } = 1;
+
+        /// <summary>TOTAL price for the whole cycle in rupees — not per month.</summary>
+        public decimal Price { get; set; }
+
+        /// <summary>A withdrawn cycle is deactivated, never deleted: orders reference its terms.</summary>
+        public bool IsActive { get; set; } = true;
+
+        public int DisplayOrder { get; set; }
+
+        public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+        public DateTime? UpdatedAt { get; set; }
     }
 
     public class TenantSubscription : ITenantScopedEntity

@@ -13,6 +13,8 @@ public class GstRuleDto
     public GtaTaxScheme GtaTaxScheme { get; set; }
     public RecipientCategory RecipientCategory { get; set; }
     public PosRelation PosRelation { get; set; }
+    public GoodsCategory? GoodsCategory { get; set; }
+    public decimal? MaxFreightAmount { get; set; }
 
     public GstTaxTreatment TaxTreatment { get; set; }
     public decimal? GstRate { get; set; }
@@ -39,6 +41,10 @@ public class GstRuleCreateDto
     public GtaTaxScheme GtaTaxScheme { get; set; }
     public RecipientCategory RecipientCategory { get; set; }
     public PosRelation PosRelation { get; set; }
+    /// <summary>Optional: restrict to one kind of goods. NULL = any goods.</summary>
+    public GoodsCategory? GoodsCategory { get; set; }
+    /// <summary>Optional: inclusive freight ceiling in rupees. NULL = no ceiling.</summary>
+    public decimal? MaxFreightAmount { get; set; }
 
     public GstTaxTreatment TaxTreatment { get; set; }
     public decimal? GstRate { get; set; }

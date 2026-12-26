@@ -311,6 +311,385 @@ namespace KTransport.API.Migrations
                     b.ToTable("BillType", (string)null);
                 });
 
+            modelBuilder.Entity("KTransport.API.Models.Billing.BillingCustomer", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("RazorpayCustomerId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("razorpay_customer_id");
+
+                    b.Property<Guid>("TenantId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValue(new Guid("11111111-1111-1111-1111-111111111111"))
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("billing_customers_pkey");
+
+                    b.HasIndex(new[] { "RazorpayCustomerId" }, "billing_customers_rzp_customer_uq")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "TenantId" }, "billing_customers_tenant_uq")
+                        .IsUnique();
+
+                    b.ToTable("billing_customers", (string)null);
+                });
+
+            modelBuilder.Entity("KTransport.API.Models.Billing.BillingOrder", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int?>("CreatedBy")
+                        .HasColumnType("integer")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasDefaultValue("INR")
+                        .HasColumnName("currency");
+
+                    b.Property<int>("CycleMonths")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("cycle_months");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("notes");
+
+                    b.Property<int>("Purpose")
+                        .HasColumnType("integer")
+                        .HasColumnName("purpose");
+
+                    b.Property<string>("RazorpayOrderId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("razorpay_order_id");
+
+                    b.Property<string>("Receipt")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("receipt");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TargetPlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("target_plan_id");
+
+                    b.Property<Guid>("TenantId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValue(new Guid("11111111-1111-1111-1111-111111111111"))
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("billing_orders_pkey");
+
+                    b.HasIndex("TargetPlanId");
+
+                    b.HasIndex(new[] { "RazorpayOrderId" }, "billing_orders_rzp_order_uq")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "TenantId", "Status" }, "billing_orders_tenant_status_idx");
+
+                    b.ToTable("billing_orders", (string)null);
+                });
+
+            modelBuilder.Entity("KTransport.API.Models.Billing.BillingPayment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTime?>("CapturedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("captured_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasDefaultValue("INR")
+                        .HasColumnName("currency");
+
+                    b.Property<decimal?>("Fee")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("fee");
+
+                    b.Property<string>("Method")
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("method");
+
+                    b.Property<long>("OrderId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("order_id");
+
+                    b.Property<string>("RazorpayEventId")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("razorpay_event_id");
+
+                    b.Property<string>("RazorpayOrderId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("razorpay_order_id");
+
+                    b.Property<string>("RazorpayPaymentId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("razorpay_payment_id");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<decimal?>("Tax")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("tax");
+
+                    b.Property<Guid>("TenantId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValue(new Guid("11111111-1111-1111-1111-111111111111"))
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("billing_payments_pkey");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex(new[] { "RazorpayOrderId" }, "billing_payments_rzp_order_idx");
+
+                    b.HasIndex(new[] { "RazorpayPaymentId" }, "billing_payments_rzp_payment_uq")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "TenantId", "OrderId" }, "billing_payments_tenant_order_idx");
+
+                    b.ToTable("billing_payments", (string)null);
+                });
+
+            modelBuilder.Entity("KTransport.API.Models.Billing.BillingRefund", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("amount");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int?>("CreatedBy")
+                        .HasColumnType("integer")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Currency")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(3)
+                        .HasColumnType("character varying(3)")
+                        .HasDefaultValue("INR")
+                        .HasColumnName("currency");
+
+                    b.Property<long>("PaymentId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("payment_id");
+
+                    b.Property<string>("RazorpayEventId")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("razorpay_event_id");
+
+                    b.Property<string>("RazorpayRefundId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("razorpay_refund_id");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("reason");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("integer")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasDefaultValue(new Guid("11111111-1111-1111-1111-111111111111"))
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("billing_refunds_pkey");
+
+                    b.HasIndex("PaymentId");
+
+                    b.HasIndex(new[] { "RazorpayRefundId" }, "billing_refunds_rzp_refund_uq")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "TenantId", "PaymentId" }, "billing_refunds_tenant_payment_idx");
+
+                    b.ToTable("billing_refunds", (string)null);
+                });
+
+            modelBuilder.Entity("KTransport.API.Models.Billing.WebhookEvent", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Error")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("error");
+
+                    b.Property<string>("EventId")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("event_id");
+
+                    b.Property<string>("EventType")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("event_type");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("payload_json");
+
+                    b.Property<DateTime?>("ProcessedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("processed_at");
+
+                    b.Property<int>("ProcessingStatus")
+                        .HasColumnType("integer")
+                        .HasColumnName("processing_status");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("razorpay")
+                        .HasColumnName("provider");
+
+                    b.Property<string>("RazorpayOrderId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("razorpay_order_id");
+
+                    b.Property<string>("RazorpayPaymentId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("razorpay_payment_id");
+
+                    b.Property<DateTime>("ReceivedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("received_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<bool>("SignatureVerified")
+                        .HasColumnType("boolean")
+                        .HasColumnName("signature_verified");
+
+                    b.Property<Guid?>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.HasKey("Id")
+                        .HasName("webhook_events_pkey");
+
+                    b.HasIndex(new[] { "Provider", "EventId" }, "webhook_events_provider_event_uq")
+                        .IsUnique();
+
+                    b.HasIndex(new[] { "ProcessingStatus" }, "webhook_events_status_idx");
+
+                    b.ToTable("webhook_events", (string)null);
+                });
+
             modelBuilder.Entity("KTransport.API.Models.CargoClaim", b =>
                 {
                     b.Property<long>("Id")
@@ -1692,6 +2071,10 @@ namespace KTransport.API.Migrations
                         .HasColumnType("text")
                         .HasColumnName("exceptions_note");
 
+                    b.Property<int?>("GoodsCategory")
+                        .HasColumnType("integer")
+                        .HasColumnName("goods_category");
+
                     b.Property<decimal?>("GstRate")
                         .HasPrecision(6, 4)
                         .HasColumnType("numeric(6,4)")
@@ -1715,6 +2098,11 @@ namespace KTransport.API.Migrations
                         .HasColumnType("boolean")
                         .HasDefaultValue(false)
                         .HasColumnName("itc_eligible_for_provider");
+
+                    b.Property<decimal?>("MaxFreightAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("max_freight_amount");
 
                     b.Property<string>("NotificationReference")
                         .HasMaxLength(300)
@@ -1774,7 +2162,7 @@ namespace KTransport.API.Migrations
                     b.HasIndex("Active", "EffectiveFrom", "EffectiveTo")
                         .HasDatabaseName("ix_gst_rules_active_window");
 
-                    b.HasIndex("ServiceType", "ProviderIsGta", "IssuesConsignmentNote", "ProviderGstRegistered", "GtaTaxScheme", "RecipientCategory", "PosRelation", "EffectiveFrom")
+                    b.HasIndex("ServiceType", "ProviderIsGta", "IssuesConsignmentNote", "ProviderGstRegistered", "GtaTaxScheme", "RecipientCategory", "PosRelation", "GoodsCategory", "MaxFreightAmount", "EffectiveFrom")
                         .IsUnique()
                         .HasDatabaseName("ix_gst_rules_tuple_effective");
 
@@ -4775,6 +5163,57 @@ namespace KTransport.API.Migrations
                     b.ToTable("subscription_plans", (string)null);
                 });
 
+            modelBuilder.Entity("KTransport.API.Models.SubscriptionPlanCycle", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP");
+
+                    b.Property<int>("DisplayOrder")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("display_order");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<int>("Months")
+                        .HasColumnType("integer")
+                        .HasColumnName("months");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("price");
+
+                    b.Property<Guid>("SubscriptionPlanId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("subscription_plan_id");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("updated_at");
+
+                    b.HasKey("Id")
+                        .HasName("subscription_plan_cycles_pkey");
+
+                    b.HasIndex(new[] { "SubscriptionPlanId", "Months" }, "subscription_plan_cycles_plan_months_uq")
+                        .IsUnique();
+
+                    b.ToTable("subscription_plan_cycles", (string)null);
+                });
+
             modelBuilder.Entity("KTransport.API.Models.Tenant", b =>
                 {
                     b.Property<Guid>("Id")
@@ -6973,6 +7412,81 @@ namespace KTransport.API.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("KTransport.API.Models.Billing.BillingCustomer", b =>
+                {
+                    b.HasOne("KTransport.API.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_customers_tenant");
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("KTransport.API.Models.Billing.BillingOrder", b =>
+                {
+                    b.HasOne("KTransport.API.Models.SubscriptionPlan", "TargetPlan")
+                        .WithMany()
+                        .HasForeignKey("TargetPlanId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_orders_plan");
+
+                    b.HasOne("KTransport.API.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_orders_tenant");
+
+                    b.Navigation("TargetPlan");
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("KTransport.API.Models.Billing.BillingPayment", b =>
+                {
+                    b.HasOne("KTransport.API.Models.Billing.BillingOrder", "Order")
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_payments_order");
+
+                    b.HasOne("KTransport.API.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_payments_tenant");
+
+                    b.Navigation("Order");
+
+                    b.Navigation("Tenant");
+                });
+
+            modelBuilder.Entity("KTransport.API.Models.Billing.BillingRefund", b =>
+                {
+                    b.HasOne("KTransport.API.Models.Billing.BillingPayment", "Payment")
+                        .WithMany()
+                        .HasForeignKey("PaymentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_refunds_payment");
+
+                    b.HasOne("KTransport.API.Models.Tenant", "Tenant")
+                        .WithMany()
+                        .HasForeignKey("TenantId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_billing_refunds_tenant");
+
+                    b.Navigation("Payment");
+
+                    b.Navigation("Tenant");
+                });
+
             modelBuilder.Entity("KTransport.API.Models.CargoClaim", b =>
                 {
                     b.HasOne("KTransport.API.Models.Party", "Party")
@@ -7858,6 +8372,18 @@ namespace KTransport.API.Migrations
                     b.Navigation("Tenant");
                 });
 
+            modelBuilder.Entity("KTransport.API.Models.SubscriptionPlanCycle", b =>
+                {
+                    b.HasOne("KTransport.API.Models.SubscriptionPlan", "SubscriptionPlan")
+                        .WithMany("Cycles")
+                        .HasForeignKey("SubscriptionPlanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_subscription_plan_cycles_plan");
+
+                    b.Navigation("SubscriptionPlan");
+                });
+
             modelBuilder.Entity("KTransport.API.Models.TenantModule", b =>
                 {
                     b.HasOne("KTransport.API.Models.Module", "Module")
@@ -8382,6 +8908,8 @@ namespace KTransport.API.Migrations
 
             modelBuilder.Entity("KTransport.API.Models.SubscriptionPlan", b =>
                 {
+                    b.Navigation("Cycles");
+
                     b.Navigation("TenantSubscriptions");
                 });
 

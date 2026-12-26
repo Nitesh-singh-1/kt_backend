@@ -79,7 +79,7 @@ namespace KTransport.API.Services
 
                 // Self-signup defaults to the Professional plan ceiling (contract §D).
                 var planTier = string.IsNullOrWhiteSpace(request.PlanTier) ? "Professional" : request.PlanTier.Trim();
-                await LinkBillingPlanAsync(tenant.Id, planTier);
+                await LinkBillingPlanAsync(tenant.Id, planTier, isSelfServiceTrial: true);
                 await CreateTenantSettingsAsync(tenant);
                 await SeedReportEntitlementsAsync(tenant.Id, request.EnabledReportKeys, adminUser.Id);
 
@@ -163,7 +163,7 @@ namespace KTransport.API.Services
                 await _context.SaveChangesAsync();
 
                 var planTier = string.IsNullOrWhiteSpace(request.PlanTier) ? "Professional" : request.PlanTier.Trim();
-                await LinkBillingPlanAsync(tenant.Id, planTier);
+                await LinkBillingPlanAsync(tenant.Id, planTier, isSelfServiceTrial: false);
                 await CreateTenantSettingsAsync(tenant);
                 await SeedReportEntitlementsAsync(tenant.Id, request.EnabledReportKeys, platformAdminUserId ?? adminUser.Id);
 
@@ -402,16 +402,43 @@ namespace KTransport.API.Services
                       orderby m.Code
                       select m.Code).ToListAsync();
 
-        private async Task LinkBillingPlanAsync(Guid tenantId, string planTier)
+        /// <summary>
+        /// Attaches a subscription row to a brand-new tenant.
+        ///
+        /// <paramref name="isSelfServiceTrial"/> separates the two ways a tenant is born:
+        ///
+        ///   Self-signup — anyone who fills in the public form. They have paid nothing, so they
+        ///   get a <see cref="SelfSignupTrialDays"/>-day trial. Previously this granted a full
+        ///   year of the Professional plan, which made the whole checkout flow decorative: a new
+        ///   tenant was already entitled until the following year, so there was nothing to buy
+        ///   and no point at which access depended on payment.
+        ///
+        ///   Platform-admin onboarding — a human at the platform created the tenant, usually
+        ///   after a contract or an invoice outside this system. That stays a full year, because
+        ///   the commercial decision has already been made elsewhere.
+        ///
+        /// A paid checkout extends from the later of now and the current expiry, so a tenant who
+        /// pays during the trial keeps the remaining trial days on top of the month they bought.
+        /// </summary>
+        private const int SelfSignupTrialDays = 14;
+
+        private async Task LinkBillingPlanAsync(Guid tenantId, string planTier, bool isSelfServiceTrial)
         {
             var plan = await _context.SubscriptionPlans.FirstOrDefaultAsync(p => p.Tier.ToLower() == planTier.ToLower() || p.Name.ToLower() == planTier.ToLower())
                        ?? await _context.SubscriptionPlans.FirstOrDefaultAsync(p => p.Tier == "Professional")
                        ?? await _context.SubscriptionPlans.FirstOrDefaultAsync();
             if (plan == null) return;
+
+            var now = DateTime.UtcNow;
             _context.TenantSubscriptions.Add(new TenantSubscription
             {
                 Id = Guid.NewGuid(), TenantId = tenantId, SubscriptionPlanId = plan.Id,
-                Status = "Active", StartedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddYears(1), IsAutoRenew = true, CreatedAt = DateTime.UtcNow
+                Status = isSelfServiceTrial ? "Trial" : "Active",
+                StartedAt = now,
+                ExpiresAt = isSelfServiceTrial ? now.AddDays(SelfSignupTrialDays) : now.AddYears(1),
+                // Nothing can renew itself until a payment instrument exists.
+                IsAutoRenew = !isSelfServiceTrial,
+                CreatedAt = now
             });
             await _context.SaveChangesAsync();
         }

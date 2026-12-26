@@ -139,6 +139,11 @@ public partial class KTransportDbContext
             entity.Property(e => e.RecipientCategory).HasConversion<int>().HasColumnName("recipient_category");
             entity.Property(e => e.PosRelation).HasConversion<int>().HasColumnName("pos_relation");
 
+            // Optional narrowing dimensions — NULL on a general rule, so existing rows are
+            // unaffected. See GstRule for why GTA exemptions need them.
+            entity.Property(e => e.GoodsCategory).HasConversion<int?>().HasColumnName("goods_category");
+            entity.Property(e => e.MaxFreightAmount).HasPrecision(14, 2).HasColumnName("max_freight_amount");
+
             entity.Property(e => e.TaxTreatment).HasConversion<int>().HasColumnName("tax_treatment");
             entity.Property(e => e.GstRate).HasPrecision(6, 4).HasColumnName("gst_rate");
             entity.Property(e => e.CgstRate).HasPrecision(6, 4).HasColumnName("cgst_rate");
@@ -159,11 +164,22 @@ public partial class KTransportDbContext
             entity.Property(e => e.UpdatedBy).HasColumnName("updated_by");
             entity.Property(e => e.UpdatedAt).HasColumnType("timestamp without time zone").HasColumnName("updated_at");
 
+            // One rule per resolvable supply. GoodsCategory and MaxFreightAmount are part of the
+            // key because they are narrowing dimensions: a goods-specific rule is MEANT to coexist
+            // with the general rule for the same tuple, and the repository then prefers the
+            // narrower one. Leaving them out of the index made that combination impossible to
+            // store at all.
+            //
+            // The migration creates this index with NULLS NOT DISTINCT (Postgres 15+), which EF
+            // cannot express. Without it Postgres treats every NULL as unique, so two identical
+            // "applies to any goods, any amount" rows for the same tuple would both be accepted,
+            // and the engine would raise an ambiguous-match error at calculation time instead of
+            // the database rejecting the second row on insert.
             entity.HasIndex(e => new
             {
                 e.ServiceType, e.ProviderIsGta, e.IssuesConsignmentNote,
                 e.ProviderGstRegistered, e.GtaTaxScheme, e.RecipientCategory,
-                e.PosRelation, e.EffectiveFrom
+                e.PosRelation, e.GoodsCategory, e.MaxFreightAmount, e.EffectiveFrom
             }).HasDatabaseName("ix_gst_rules_tuple_effective").IsUnique();
 
             entity.HasIndex(e => new { e.Active, e.EffectiveFrom, e.EffectiveTo }).HasDatabaseName("ix_gst_rules_active_window");

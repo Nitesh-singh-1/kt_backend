@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KTransport.API.Common;
 using KTransport.API.Models;
+using KTransport.API.Models.Billing;
 using KTransport.API.Services;
 using Microsoft.EntityFrameworkCore;
 
@@ -74,6 +75,8 @@ public partial class KTransportDbContext : DbContext
     public virtual DbSet<CargoClaim> CargoClaims { get; set; }
     public virtual DbSet<TenantSetting> TenantSettings { get; set; }
     public virtual DbSet<SubscriptionPlan> SubscriptionPlans { get; set; }
+
+    public virtual DbSet<SubscriptionPlanCycle> SubscriptionPlanCycles { get; set; }
     public virtual DbSet<TenantSubscription> TenantSubscriptions { get; set; }
     public virtual DbSet<ConsignmentInvoiceReference> ConsignmentInvoiceReferences { get; set; }
     public virtual DbSet<Manifest> Manifests { get; set; }
@@ -83,6 +86,13 @@ public partial class KTransportDbContext : DbContext
     public virtual DbSet<Invitation> Invitations { get; set; }
     public virtual DbSet<RefreshToken> RefreshTokens { get; set; }
     public virtual DbSet<PaymentModeMaster> PaymentModes { get; set; }
+
+    // Razorpay subscription billing (ADR razorpay-subscription-billing)
+    public virtual DbSet<BillingCustomer> BillingCustomers { get; set; }
+    public virtual DbSet<BillingOrder> BillingOrders { get; set; }
+    public virtual DbSet<BillingPayment> BillingPayments { get; set; }
+    public virtual DbSet<BillingRefund> BillingRefunds { get; set; }
+    public virtual DbSet<WebhookEvent> WebhookEvents { get; set; }
 
     public override int SaveChanges()
     {
@@ -100,10 +110,25 @@ public partial class KTransportDbContext : DbContext
 
     private void ApplyTenantId()
     {
-        if (_tenantContext == null || !_tenantContext.HasTenant) return;
-
         var entries = ChangeTracker.Entries<ITenantScopedEntity>()
-            .Where(e => e.State == EntityState.Added && e.Entity.TenantId == Guid.Empty);
+            .Where(e => e.State == EntityState.Added && e.Entity.TenantId == Guid.Empty)
+            .ToList();
+
+        if (entries.Count == 0) return;
+
+        // A tenant-scoped row is being inserted with no tenant resolved. Since TenantContext
+        // stopped falling back to the demo tenant for unauthenticated callers, this can only
+        // mean a genuine bug: an anonymous (or background) code path is writing tenant data
+        // without first resolving whose it is. Writing Guid.Empty would silently create orphan
+        // rows that no tenant can ever see — far worse than failing here, so fail loudly.
+        if (_tenantContext == null || !_tenantContext.HasTenant)
+        {
+            var kinds = string.Join(", ", entries.Select(e => e.Entity.GetType().Name).Distinct());
+            throw new InvalidOperationException(
+                $"Refusing to insert tenant-scoped rows ({kinds}) with no tenant in context. "
+                + "Resolve the tenant first (JWT claim, or ITenantContext.SetTenantId after "
+                + "establishing it server-side) before saving.");
+        }
 
         foreach (var entry in entries)
         {
@@ -1444,6 +1469,155 @@ public partial class KTransportDbContext : DbContext
                 .HasConstraintName("fk_shipment_payments_shipment");
         });
 
+        // ─── Razorpay subscription billing (ADR razorpay-subscription-billing) ───
+
+        modelBuilder.Entity<BillingCustomer>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("billing_customers_pkey");
+            entity.ToTable("billing_customers");
+
+            entity.HasIndex(e => e.TenantId, "billing_customers_tenant_uq").IsUnique();
+            entity.HasIndex(e => e.RazorpayCustomerId, "billing_customers_rzp_customer_uq").IsUnique();
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.TenantId).HasDefaultValue(TenantConstants.DefaultTenantId).HasColumnName("tenant_id");
+            entity.Property(e => e.RazorpayCustomerId).HasMaxLength(64).HasColumnName("razorpay_customer_id");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP").HasColumnType("timestamp without time zone").HasColumnName("created_at");
+
+            entity.HasQueryFilter(e => _tenantContext == null || !_tenantContext.HasTenant || e.TenantId == _tenantContext.CurrentTenantId);
+
+            entity.HasOne(d => d.Tenant).WithMany()
+                .HasForeignKey(d => d.TenantId)
+                .HasConstraintName("fk_billing_customers_tenant");
+        });
+
+        modelBuilder.Entity<BillingOrder>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("billing_orders_pkey");
+            entity.ToTable("billing_orders");
+
+            entity.HasIndex(e => e.RazorpayOrderId, "billing_orders_rzp_order_uq").IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.Status }, "billing_orders_tenant_status_idx");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.TenantId).HasDefaultValue(TenantConstants.DefaultTenantId).HasColumnName("tenant_id");
+            entity.Property(e => e.RazorpayOrderId).HasMaxLength(64).HasColumnName("razorpay_order_id");
+            entity.Property(e => e.Purpose).HasConversion<int>().HasColumnName("purpose");
+            entity.Property(e => e.TargetPlanId).HasColumnName("target_plan_id");
+            entity.Property(e => e.CycleMonths).HasDefaultValue(1).HasColumnName("cycle_months");
+            entity.Property(e => e.Amount).HasPrecision(14, 2).HasColumnName("amount");
+            entity.Property(e => e.Currency).HasMaxLength(3).HasDefaultValue("INR").HasColumnName("currency");
+            entity.Property(e => e.Receipt).HasMaxLength(64).HasColumnName("receipt");
+            entity.Property(e => e.Status).HasConversion<int>().HasColumnName("status");
+            entity.Property(e => e.Notes).HasMaxLength(300).HasColumnName("notes");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP").HasColumnType("timestamp without time zone").HasColumnName("created_at");
+            entity.Property(e => e.UpdatedAt).HasColumnType("timestamp without time zone").HasColumnName("updated_at");
+
+            entity.HasQueryFilter(e => _tenantContext == null || !_tenantContext.HasTenant || e.TenantId == _tenantContext.CurrentTenantId);
+
+            entity.HasOne(d => d.Tenant).WithMany()
+                .HasForeignKey(d => d.TenantId)
+                .HasConstraintName("fk_billing_orders_tenant");
+
+            entity.HasOne(d => d.TargetPlan).WithMany()
+                .HasForeignKey(d => d.TargetPlanId)
+                .OnDelete(DeleteBehavior.Restrict)
+                .HasConstraintName("fk_billing_orders_plan");
+        });
+
+        modelBuilder.Entity<BillingPayment>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("billing_payments_pkey");
+            entity.ToTable("billing_payments");
+
+            entity.HasIndex(e => e.RazorpayPaymentId, "billing_payments_rzp_payment_uq").IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.OrderId }, "billing_payments_tenant_order_idx");
+            entity.HasIndex(e => e.RazorpayOrderId, "billing_payments_rzp_order_idx");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.TenantId).HasDefaultValue(TenantConstants.DefaultTenantId).HasColumnName("tenant_id");
+            entity.Property(e => e.OrderId).HasColumnName("order_id");
+            entity.Property(e => e.RazorpayPaymentId).HasMaxLength(64).HasColumnName("razorpay_payment_id");
+            entity.Property(e => e.RazorpayOrderId).HasMaxLength(64).HasColumnName("razorpay_order_id");
+            entity.Property(e => e.Amount).HasPrecision(14, 2).HasColumnName("amount");
+            entity.Property(e => e.Currency).HasMaxLength(3).HasDefaultValue("INR").HasColumnName("currency");
+            entity.Property(e => e.Status).HasConversion<int>().HasColumnName("status");
+            entity.Property(e => e.Method).HasMaxLength(30).HasColumnName("method");
+            entity.Property(e => e.Fee).HasPrecision(14, 2).HasColumnName("fee");
+            entity.Property(e => e.Tax).HasPrecision(14, 2).HasColumnName("tax");
+            entity.Property(e => e.RazorpayEventId).HasMaxLength(80).HasColumnName("razorpay_event_id");
+            entity.Property(e => e.CapturedAt).HasColumnType("timestamp without time zone").HasColumnName("captured_at");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP").HasColumnType("timestamp without time zone").HasColumnName("created_at");
+
+            entity.HasQueryFilter(e => _tenantContext == null || !_tenantContext.HasTenant || e.TenantId == _tenantContext.CurrentTenantId);
+
+            entity.HasOne(d => d.Tenant).WithMany()
+                .HasForeignKey(d => d.TenantId)
+                .HasConstraintName("fk_billing_payments_tenant");
+
+            entity.HasOne(d => d.Order).WithMany()
+                .HasForeignKey(d => d.OrderId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_billing_payments_order");
+        });
+
+        modelBuilder.Entity<BillingRefund>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("billing_refunds_pkey");
+            entity.ToTable("billing_refunds");
+
+            entity.HasIndex(e => e.RazorpayRefundId, "billing_refunds_rzp_refund_uq").IsUnique();
+            entity.HasIndex(e => new { e.TenantId, e.PaymentId }, "billing_refunds_tenant_payment_idx");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.TenantId).HasDefaultValue(TenantConstants.DefaultTenantId).HasColumnName("tenant_id");
+            entity.Property(e => e.PaymentId).HasColumnName("payment_id");
+            entity.Property(e => e.RazorpayRefundId).HasMaxLength(64).HasColumnName("razorpay_refund_id");
+            entity.Property(e => e.Amount).HasPrecision(14, 2).HasColumnName("amount");
+            entity.Property(e => e.Currency).HasMaxLength(3).HasDefaultValue("INR").HasColumnName("currency");
+            entity.Property(e => e.Status).HasConversion<int>().HasColumnName("status");
+            entity.Property(e => e.Reason).HasMaxLength(300).HasColumnName("reason");
+            entity.Property(e => e.RazorpayEventId).HasMaxLength(80).HasColumnName("razorpay_event_id");
+            entity.Property(e => e.CreatedBy).HasColumnName("created_by");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP").HasColumnType("timestamp without time zone").HasColumnName("created_at");
+
+            entity.HasQueryFilter(e => _tenantContext == null || !_tenantContext.HasTenant || e.TenantId == _tenantContext.CurrentTenantId);
+
+            entity.HasOne(d => d.Tenant).WithMany()
+                .HasForeignKey(d => d.TenantId)
+                .HasConstraintName("fk_billing_refunds_tenant");
+
+            entity.HasOne(d => d.Payment).WithMany()
+                .HasForeignKey(d => d.PaymentId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_billing_refunds_payment");
+        });
+
+        modelBuilder.Entity<WebhookEvent>(entity =>
+        {
+            // Platform-level (NOT tenant-scoped): no query filter — the webhook arrives anonymous.
+            entity.HasKey(e => e.Id).HasName("webhook_events_pkey");
+            entity.ToTable("webhook_events");
+
+            entity.HasIndex(e => new { e.Provider, e.EventId }, "webhook_events_provider_event_uq").IsUnique();
+            entity.HasIndex(e => e.ProcessingStatus, "webhook_events_status_idx");
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.Provider).HasMaxLength(20).HasDefaultValue("razorpay").HasColumnName("provider");
+            entity.Property(e => e.EventId).HasMaxLength(80).HasColumnName("event_id");
+            entity.Property(e => e.EventType).HasMaxLength(60).HasColumnName("event_type");
+            entity.Property(e => e.SignatureVerified).HasColumnName("signature_verified");
+            entity.Property(e => e.ProcessingStatus).HasConversion<int>().HasColumnName("processing_status");
+            entity.Property(e => e.TenantId).HasColumnName("tenant_id");
+            entity.Property(e => e.RazorpayPaymentId).HasMaxLength(64).HasColumnName("razorpay_payment_id");
+            entity.Property(e => e.RazorpayOrderId).HasMaxLength(64).HasColumnName("razorpay_order_id");
+            entity.Property(e => e.PayloadJson).HasColumnType("text").HasColumnName("payload_json");
+            entity.Property(e => e.Error).HasMaxLength(500).HasColumnName("error");
+            entity.Property(e => e.ReceivedAt).HasDefaultValueSql("CURRENT_TIMESTAMP").HasColumnType("timestamp without time zone").HasColumnName("received_at");
+            entity.Property(e => e.ProcessedAt).HasColumnType("timestamp without time zone").HasColumnName("processed_at");
+        });
+
         modelBuilder.Entity<FreightRateCard>(entity =>
         {
             entity.HasKey(e => e.Id).HasName("freight_rate_cards_pkey");
@@ -1902,6 +2076,30 @@ public partial class KTransportDbContext : DbContext
             entity.Property(e => e.MonthlyPrice).HasPrecision(14, 2).HasColumnName("monthly_price");
             entity.Property(e => e.IsActive).HasDefaultValue(true).HasColumnName("is_active");
             entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP").HasColumnType("timestamp without time zone").HasColumnName("created_at");
+        });
+
+        modelBuilder.Entity<SubscriptionPlanCycle>(entity =>
+        {
+            entity.HasKey(e => e.Id).HasName("subscription_plan_cycles_pkey");
+            entity.ToTable("subscription_plan_cycles");
+
+            // One price per (plan, duration): checkout resolves the amount through this key, so a
+            // duplicate row would make the charge ambiguous.
+            entity.HasIndex(e => new { e.SubscriptionPlanId, e.Months }, "subscription_plan_cycles_plan_months_uq").IsUnique();
+
+            entity.Property(e => e.Id).HasColumnName("id");
+            entity.Property(e => e.SubscriptionPlanId).HasColumnName("subscription_plan_id");
+            entity.Property(e => e.Months).HasColumnName("months");
+            entity.Property(e => e.Price).HasPrecision(14, 2).HasColumnName("price");
+            entity.Property(e => e.IsActive).HasDefaultValue(true).HasColumnName("is_active");
+            entity.Property(e => e.DisplayOrder).HasDefaultValue(0).HasColumnName("display_order");
+            entity.Property(e => e.CreatedAt).HasDefaultValueSql("CURRENT_TIMESTAMP").HasColumnType("timestamp without time zone").HasColumnName("created_at");
+            entity.Property(e => e.UpdatedAt).HasColumnType("timestamp without time zone").HasColumnName("updated_at");
+
+            entity.HasOne(d => d.SubscriptionPlan).WithMany(p => p.Cycles)
+                .HasForeignKey(d => d.SubscriptionPlanId)
+                .OnDelete(DeleteBehavior.Cascade)
+                .HasConstraintName("fk_subscription_plan_cycles_plan");
         });
 
         modelBuilder.Entity<TenantSubscription>(entity =>

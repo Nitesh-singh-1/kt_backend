@@ -15,7 +15,11 @@ public interface IGstRuleRepository
         GtaTaxScheme gtaTaxScheme,
         RecipientCategory recipientCategory,
         PosRelation posRelation,
-        DateOnly onDate);
+        DateOnly onDate,
+        // Optional narrowing dimensions for GTA exemptions; omitted means "no preference",
+        // which matches only rules that leave the corresponding dimension open.
+        GoodsCategory? goodsCategory = null,
+        decimal? freightAmount = null);
 
     Task<GstRule?> GetByIdAsync(Guid id);
     Task<IReadOnlyList<GstRule>> ListAsync(DateOnly? onDate, bool? active);

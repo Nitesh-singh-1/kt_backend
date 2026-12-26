@@ -1,4 +1,5 @@
 using KTransport.API.Data;
+using Microsoft.AspNetCore.HttpOverrides;
 using KTransport.API.Models;
 using KTransport.API.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -224,6 +225,23 @@ builder.Services.AddHttpClient("nic-ewb");
 }
 builder.Services.AddScoped<KTransport.API.Services.Gst.IEwayBillService, KTransport.API.Services.Gst.EwayBillService>();
 
+// Razorpay subscription billing (ADR razorpay-subscription-billing) — Mock | Live.
+// Secrets (KeySecret, WebhookSecret) MUST come from env / user-secrets, never appsettings.json.
+builder.Services.Configure<KTransport.API.Configuration.RazorpayOptions>(
+    builder.Configuration.GetSection(KTransport.API.Configuration.RazorpayOptions.SectionName));
+builder.Services.AddHttpClient("razorpay");
+{
+    var rzpAdapter = (builder.Configuration["Razorpay:Adapter"] ?? "Mock").Trim();
+    if (string.Equals(rzpAdapter, "Live", StringComparison.OrdinalIgnoreCase))
+        builder.Services.AddScoped<KTransport.API.Services.Billing.IRazorpayGateway, KTransport.API.Services.Billing.LiveRazorpayGateway>();
+    else
+        builder.Services.AddScoped<KTransport.API.Services.Billing.IRazorpayGateway, KTransport.API.Services.Billing.MockRazorpayGateway>();
+}
+builder.Services.AddScoped<KTransport.API.Services.Billing.IBillingWebhookService, KTransport.API.Services.Billing.BillingWebhookService>();
+builder.Services.AddScoped<KTransport.API.Services.Billing.IBillingService, KTransport.API.Services.Billing.BillingService>();
+// Phase 3: reconciliation sweep — heals captures whose webhook never arrived, expires stale orders.
+builder.Services.AddHostedService<KTransport.API.Services.Billing.BillingReconciliationService>();
+
 // Email / notification infrastructure
 builder.Services.Configure<KTransport.API.Services.Email.EmailSettings>(builder.Configuration.GetSection("Email"));
 builder.Services.AddScoped<KTransport.API.Services.Email.IEmailSender, KTransport.API.Services.Email.SmtpEmailSender>();
@@ -320,6 +338,26 @@ var app = builder.Build();
 // `EntitlementsService.BackfillFromJsonAsync` is now an [Obsolete] no-op.
 // Grants are created via `PUT /api/configuration/menu-entitlements` or the
 // upcoming SaaS admin UI; nothing to invoke from the command line.
+
+// Behind Caddy (see .agent/specs/decisions/domain-and-tls-topology.md) TLS is terminated
+// at the edge and the request arrives here as plain HTTP on loopback. Without this, every
+// absolute URL the app builds from the request — stored-file links in FilesController and
+// ConfigurationController — would come back as "http://127.0.0.1:8080/...": broken, and
+// blocked as mixed content on an HTTPS page. It must run FIRST, before anything reads
+// Request.Scheme, Request.Host or the client IP.
+//
+// KnownProxies/KnownNetworks are cleared rather than pinned because the proxy reaches the
+// container from a Docker bridge address that is not stable. That is safe ONLY because the
+// containers publish on 127.0.0.1 (docker-compose.yml), so nothing but Caddy can deliver a
+// request to them and no outside client can forge these headers. If that loopback binding
+// is ever relaxed, this becomes spoofable and the proxies MUST be pinned.
+var forwardedHeaders = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedProto | ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedHost,
+};
+forwardedHeaders.KnownNetworks.Clear();
+forwardedHeaders.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeaders);
 
 // TASK-010: correlation-id middleware must run BEFORE ExceptionHandlingMiddleware and
 // before request logging so the same X-Request-Id appears in the response header, in
@@ -637,6 +675,12 @@ using (var scope = app.Services.CreateScope())
             await KTransport.API.Data.DataSeeder.BootstrapPlatformTenantAsync(dbContext, logger);
             await KTransport.API.Data.DataSeeder.ReconcileCatalogSqlAsync(dbContext, logger);
             await KTransport.API.Data.DataSeeder.ValidateCatalogAsync(dbContext, logger);
+
+            // The GST engine resolves every supply from gst_rules, so an empty table means no
+            // consignment can be priced. Seed placeholders in Development; elsewhere warn loudly
+            // rather than put unverified tax rates behind real invoices.
+            await KTransport.API.Data.GstRuleSeeder.EnsureRulesAsync(
+                dbContext, app.Environment.IsDevelopment(), logger);
 
             logger.LogInformation("Database startup initialization completed successfully.");
         });

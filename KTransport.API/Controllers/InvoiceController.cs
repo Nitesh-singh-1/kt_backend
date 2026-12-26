@@ -25,6 +25,7 @@ namespace KTransport.API.Controllers
         }
 
         [HttpGet]
+        [RequirePermission("billing.invoices.view")]
         public async Task<ActionResult<List<InvoiceDto>>> GetInvoices(
             [FromQuery] string? search = null,
             [FromQuery] InvoicePaymentStatus? paymentStatus = null,
@@ -34,7 +35,10 @@ namespace KTransport.API.Controllers
             return Ok(invoices);
         }
 
+        // Receipt entry needs to find the invoice it is settling, so collecting cash is a
+        // legitimate reason to read this lookup even without full invoice access.
         [HttpGet("lookup")]
+        [RequirePermission("billing.invoices.view", "billing.receipts.create", "billing.receipts.view")]
         public async Task<ActionResult<List<InvoiceLookupDto>>> GetInvoiceLookup(
             [FromQuery] string? q = null,
             [FromQuery] long? partyId = null)
@@ -44,6 +48,7 @@ namespace KTransport.API.Controllers
         }
 
         [HttpGet("{id:long}")]
+        [RequirePermission("billing.invoices.view")]
         public async Task<ActionResult<InvoiceDto>> GetInvoiceById(long id)
         {
             var invoice = await _invoiceService.GetInvoiceByIdAsync(id);
